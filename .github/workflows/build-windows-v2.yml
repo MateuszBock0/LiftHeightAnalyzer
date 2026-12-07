@@ -1,0 +1,42 @@
+name: Build Windows RC5.1
+on:
+  push:
+    branches: [development/v2.0]
+    paths: ['v2/**', '.github/workflows/build-windows-v2.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: v2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r requirements.txt
+      - run: python verify_release.py
+      - run: python -m PyInstaller --clean --noconfirm LiftHeightAnalyzer.spec
+      - name: Verify packaged source and launch
+        run: |
+          $app = Resolve-Path dist/LiftHeightAnalyzer
+          foreach ($name in @('LiftHeightAnalyzer.py','LiftHeightAnalyzer_v2.py')) {
+            $source = (Get-FileHash $name).Hash
+            $packaged = (Get-FileHash (Join-Path $app "_internal/$name")).Hash
+            if ($source -ne $packaged) { throw "Packaged source mismatch: $name" }
+          }
+          & "$app/LiftHeightAnalyzer.exe" --help
+          if ($LASTEXITCODE -ne 0) { throw 'Executable smoke test failed' }
+          New-Item -ItemType Directory -Force "$app/Experiments" | Out-Null
+          Copy-Item README_USER.txt "$app/README_USER.txt"
+          python -m pip freeze | Set-Content "$app/BUILD_DEPENDENCIES.txt"
+          Compress-Archive -Path "$app" -DestinationPath LiftHeightAnalyzer_v2.0_RC5.1_Windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LiftHeightAnalyzer-Windows-RC5.1
+          path: v2/LiftHeightAnalyzer_v2.0_RC5.1_Windows.zip
+          if-no-files-found: error
