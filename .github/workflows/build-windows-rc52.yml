@@ -1,0 +1,36 @@
+name: Build Windows RC5.2 candidate
+on:
+  push:
+    branches: [development/rc5.2]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r v2/requirements.txt pandas
+      - run: python -m unittest -v test_rc52_integration test_retrospective_rc52
+        working-directory: v2
+      - run: python -m PyInstaller --clean --noconfirm LiftHeightAnalyzer_RC5_2.spec
+        working-directory: v2
+      - shell: pwsh
+        run: |
+          $p = "v2/dist/LiftHeightAnalyzer"
+          & "$p/LiftHeightAnalyzer.exe" --help
+          if ($LASTEXITCODE -ne 0) { throw "Executable smoke test failed" }
+          foreach ($f in @("LiftHeightAnalyzer.py","LiftHeightAnalyzer_v2.py")) {
+            if ((Get-FileHash "v2/$f").Hash -ne (Get-FileHash "$p/_internal/$f").Hash) { throw "Frozen source mismatch: $f" }
+          }
+          New-Item -ItemType Directory -Path "$p/Experiments" -Force
+          "RC5.2 experimental candidate. Extract the entire folder, then run LiftHeightAnalyzer.exe. Independent validation pending." | Set-Content "$p/README_USER.txt"
+          python -m pip freeze | Set-Content "$p/dependencies.txt"
+          Compress-Archive -Path $p -DestinationPath LiftHeightAnalyzer_v2.0_RC5.2_Windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LiftHeightAnalyzer_RC52_Windows
+          path: LiftHeightAnalyzer_v2.0_RC5.2_Windows.zip
