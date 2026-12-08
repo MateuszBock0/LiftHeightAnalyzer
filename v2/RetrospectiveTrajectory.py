@@ -21,9 +21,9 @@ def solve(h,s,anchors,tol=.1,w=.25,q=.5):
     return np.array(path[::-1])
 
 def plan(d,tol=.1):
-    h=d.pivot(index='frame',columns='rank',values='height_mm').to_numpy()
-    s=d.pivot(index='frame',columns='rank',values='score').to_numpy()
-    orig=d.groupby('frame').original_mm.first().to_numpy()
+    h=d.pivot(index='frame',columns='rank',values='height_mm').to_numpy(copy=True)
+    s=d.pivot(index='frame',columns='rank',values='score').to_numpy(copy=True)
+    orig=d.groupby('frame').original_mm.first().to_numpy(copy=True)
     h[0]=0;s[0]=1
     bad=~np.isfinite(orig); ids=np.flatnonzero(np.isfinite(orig))
     drops=np.flatnonzero(np.diff(orig[ids]) < -tol); bad[ids[drops+1]]=True
@@ -43,7 +43,7 @@ def apply(h,s,orig,intervals):
     for l,r in intervals:
         a={}
         for i in (l,r):
-            j=int(np.argmin(np.abs(h[i]-orig[i]))) if np.isfinite(orig[i]) else 0
+            j=int(np.argmin(np.where(np.isfinite(h[i]),np.abs(h[i]-orig[i]),np.inf))) if np.isfinite(orig[i]) else 0
             if np.isfinite(orig[i]) and abs(h[i,j]-orig[i])<=.05 and s[i,j]>=.5: a[i-l]=j
         path=solve(h[l:r+1],s[l:r+1],a) if len(a)==2 else None
         if path is None: out[l+1:r]=np.nan;status[l+1:r]='HOLD'
