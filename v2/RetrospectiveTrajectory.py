@@ -70,3 +70,16 @@ def protected_review(d):
                 and abs(o[l+1]-o[l-1])<=.1):
             v[l:r+1]=np.nan; t[l:r+1]='HOLD'
     return v,t
+
+# RC5.3: fail closed when a local review leaves a globally inconsistent path.
+_rc52_review = protected_review
+
+def protected_review(d):
+    v,t=_rc52_review(d)
+    ids=np.flatnonzero(np.isfinite(v))
+    if np.any(np.diff(v[ids]) < -.1):
+        # Neither side of a remaining drop is a trustworthy anchor.
+        # Preserve the original measurements in the integration audit CSV.
+        v[1:]=np.nan
+        t[1:]='HOLD'
+    return v,t
