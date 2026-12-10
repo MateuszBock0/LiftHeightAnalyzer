@@ -79,12 +79,15 @@ class GeometryZero(unittest.TestCase):
         pairs=[(100+150*i,120+155*i) for i in range(15)]
         z=a['calculate_zero_anchor'](a['select_top_down_major_scale'](pairs))
         self.assertEqual(z,dict(value=0,left_y=2350.,right_y=2445.))
+        from CalibrationGuard import validate_zero
+        self.assertEqual(validate_zero(z,dict(left_y=2350.,right_y=2445.)), 'ZERO_VERIFIED')
     def test_zero_missing_top_tick_with_extra_bottom_tick(self):
         a=self.primitives()
         # True ticks 70 through 0, but selector assumes 75 through 5.
         pairs=[(250+150*i,275+155*i) for i in range(15)]
         z=a['calculate_zero_anchor'](a['select_top_down_major_scale'](pairs))
-        self.assertEqual(z['left_y'],2350.,'Zero must not shift one major division')
-        self.assertEqual(z['right_y'],2445.)
+        from CalibrationGuard import validate_zero
+        self.assertEqual(validate_zero(z), 'HOLD_ZERO_UNVERIFIED')
+        self.assertEqual(validate_zero(z,dict(left_y=2350.,right_y=2445.)), 'HOLD_ZERO_MISMATCH')
 
 if __name__=='__main__': unittest.main()
