@@ -21,3 +21,18 @@ def estimate_translation(reference, frame, rois, radius=20, min_score=.90, agree
     if max(abs(shifts[0][i]-shifts[1][i]) for i in (0,1))>agreement_px:
         return dict(status='HOLD_DISAGREEMENT',matches=shifts)
     return dict(status='TRANSLATION_CONSISTENT',dx=float(np.mean([s[0] for s in shifts])),dy=float(np.mean([s[1] for s in shifts])),matches=shifts)
+
+def align_frame(frame, motion):
+    """Align current image to reference coordinates; never accept HOLD."""
+    if motion.get('status')!='TRANSLATION_CONSISTENT':
+        raise ValueError('Unverified translation')
+    dx,dy=float(motion['dx']),float(motion['dy'])
+    if not np.isfinite([dx,dy]).all(): raise ValueError('Invalid translation')
+    return cv2.warpAffine(frame,np.float32([[1,0,-dx],[0,1,-dy]]),
+                          (frame.shape[1],frame.shape[0]),flags=cv2.INTER_LINEAR,
+                          borderMode=cv2.BORDER_CONSTANT)
+
+def original_point(x,y,motion):
+    if motion.get('status')!='TRANSLATION_CONSISTENT':
+        raise ValueError('Unverified translation')
+    return x+motion['dx'],y+motion['dy']
