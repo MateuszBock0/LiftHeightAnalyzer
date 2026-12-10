@@ -80,11 +80,12 @@ def protected_review(d):
     h,s,o,_=plan(d)
     ids=np.flatnonzero(np.isfinite(o))
     residual=np.flatnonzero(np.diff(o[ids]) < -.1)
-    if len(residual):
+    cumulative = np.any(np.maximum.accumulate(o[ids])-o[ids] > .1+1e-8) if len(ids) else False
+    if len(residual) or cumulative:
         # A sustained false initial plateau must not become a fixed anchor.
         # Search the complete candidate trajectory from the initial reference.
         p=solve(h,s,{0:0})
-        if p is None and np.any(~np.isfinite(v)):
+        if p is None and len(residual) and np.any(~np.isfinite(v)):
             v[1:]=np.nan
             t[1:]='HOLD'
         if p is not None:
@@ -92,7 +93,8 @@ def protected_review(d):
             valid=np.isfinite(candidate)
             # Do not replace a successful local review unnecessarily.
             vi=np.flatnonzero(np.isfinite(v))
-            if np.any(np.diff(v[vi]) < -.1) or np.any(~np.isfinite(v)):
+            candidate_ok = np.all(np.maximum.accumulate(candidate)-candidate <= .1+1e-8)
+            if candidate_ok and (cumulative or np.any(np.diff(v[vi]) < -.1) or np.any(~np.isfinite(v))):
                 v=candidate.copy()
                 t=np.where(np.isfinite(o)&np.isclose(o,v,atol=1e-8,rtol=0),'UNCHANGED','REVIEW_CANDIDATE').astype(object)
     ids=np.flatnonzero(np.isfinite(v))
