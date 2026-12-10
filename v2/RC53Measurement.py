@@ -1,25 +1,33 @@
 from LiftHeightAnalyzer_v2 import *
 
-def measure(video,dest,A,annotate=True,motion_rois=None,zero_reference=None):
+def measure(video,dest,A,annotate=True,motion_rois=None,zero_reference=None,verified_scale=None):
     report=geometry_run(video,A,dest,SimpleNamespace(wick_mm=5.,substrate_mm=10.))
     if report['status']!='PROVISIONAL_STABLE':
         return dict(status='HOLD_GEOMETRY',geometry=report)
     best=report['frames'][0]['selected']; scale=json.loads((dest/'scale.json').read_text())
+    if verified_scale is not None:
+        from RC53Calibration import validate_scale
+        scale=validate_scale(verified_scale)
     from CalibrationGuard import validate_zero
-    inferred=A.calculate_zero_anchor(scale)
+    inferred=A.calculate_zero_anchor(scale) if verified_scale is None else next(q for q in scale if q['value']==0)
     zero_status=validate_zero(inferred,zero_reference)
     if zero_status!='ZERO_VERIFIED':
         return dict(status=zero_status,geometry=report)
-    lines=A.generate_measurement_lines(scale)
+    lines=A.generate_measurement_lines(scale) if verified_scale is None else None
     center=A.get_sample_center_line(tuple(best['left']),tuple(best['right']))
     cap=cv2.VideoCapture(str(video)); rows=[]; history=[]; gaps=0; captured=[]
     try:
         ok,first=cap.read(); fps=cap.get(cv2.CAP_PROP_FPS); n=int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
         if not ok or not np.isfinite(fps) or fps<=0 or n<=0: raise RuntimeError('Invalid video')
         im,ref,l,r=A.find_ruler_reference_frame(cap,first,fps,n,log_callback=print)
-        positions=A.build_scale_positions(lines,l,r,center)
-        zero=float(next(q['y'] for q in positions if q['value']==0))
-        sy=np.array([(q['left_y']+q['right_y'])/2 for q in scale]+[zero]); sh=np.array([q['value'] for q in scale]+[0]); order=np.argsort(sy); sy,sh=sy[order],sh[order]
+        if verified_scale is None:
+            positions=A.build_scale_positions(lines,l,r,center)
+            zero=float(next(q['y'] for q in positions if q['value']==0))
+            sy=np.array([(q['left_y']+q['right_y'])/2 for q in scale]+[zero]); sh=np.array([q['value'] for q in scale]+[0])
+        else:
+            sy=np.array([(q['left_y']+q['right_y'])/2 for q in scale]); sh=np.array([q['value'] for q in scale])
+            zero=float(sy[sh==0][0])
+        order=np.argsort(sy); sy,sh=sy[order],sh[order]
         if not np.isfinite(sy).all() or np.any(np.diff(sy)<=0): raise ValueError('Invalid calibration')
         adapter=None
         if motion_rois is not None:
