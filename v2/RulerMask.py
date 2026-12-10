@@ -25,3 +25,23 @@ def detect_ticks(gray, top_y, zero_y, edge_x, threshold=150):
         while r+1<len(row) and row[r+1]: r+=1
         ticks.append(dict(y=y,length_px=r-l+1))
     return dict(status='CANDIDATES_ONLY',ticks=ticks,mask=mask)
+
+def validate_grid(ticks, zero_y, pitch_px, tolerance_px=2.0):
+    """Rectified ROI only; pitch supplied by independent major tick fit."""
+    if zero_y is None:
+        return dict(status='HOLD_ZERO_UNVERIFIED')
+    if not np.isfinite(pitch_px) or pitch_px <= 2*tolerance_px or tolerance_px < 0:
+        return dict(status='HOLD_GEOMETRY')
+    assigned={}
+    for tick in ticks:
+        y=tick['y']
+        if y>zero_y: continue
+        mm=int(round((zero_y-y)/pitch_px))
+        if abs(y-(zero_y-mm*pitch_px))>tolerance_px or mm in assigned:
+            return dict(status='HOLD_GRID_CONFLICT')
+        assigned[mm]=tick
+    if not assigned:
+        return dict(status='HOLD_GRID_INCOMPLETE')
+    missing=sorted(set(range(1,max(assigned)+1))-set(assigned))
+    return dict(status='HOLD_GRID_INCOMPLETE' if missing else 'GRID_CONSISTENT',
+                assigned=assigned,missing_mm=missing)
