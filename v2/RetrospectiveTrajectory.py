@@ -84,6 +84,9 @@ def protected_review(d):
         # A sustained false initial plateau must not become a fixed anchor.
         # Search the complete candidate trajectory from the initial reference.
         p=solve(h,s,{0:0})
+        if p is None and np.any(~np.isfinite(v)):
+            v[1:]=np.nan
+            t[1:]='HOLD'
         if p is not None:
             candidate=h[np.arange(len(o)),p]
             valid=np.isfinite(candidate)
