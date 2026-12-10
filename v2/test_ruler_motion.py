@@ -25,3 +25,15 @@ class MotionTest(unittest.TestCase):
     def test_search_boundary(self):
         frame=np.roll(self.ref,20,axis=0)
         self.assertEqual(estimate_translation(self.ref,frame,self.rois)['status'],'HOLD_MATCH')
+
+    def test_alignment(self):
+        from RulerMotion import align_frame, original_point
+        frame=cv2.warpAffine(self.ref,np.float32([[1,0,3],[0,1,13]]),(180,160))
+        m=estimate_translation(self.ref,frame,self.rois)
+        aligned=align_frame(frame,m)
+        np.testing.assert_array_equal(aligned[20:130,20:150],self.ref[20:130,20:150])
+        self.assertEqual(original_point(40,50,m),(43,63))
+    def test_alignment_hold(self):
+        from RulerMotion import align_frame
+        with self.assertRaises(ValueError):
+            align_frame(self.ref,dict(status='HOLD_MATCH'))
