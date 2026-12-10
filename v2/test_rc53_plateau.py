@@ -41,4 +41,12 @@ class Plateau(unittest.TestCase):
         v,t=protected_review(pd.DataFrame(rows))
         self.assertTrue(np.isnan(v[1:]).all())
 
+    def test_cumulative_retreat(self):
+        h=np.r_[np.linspace(0,5,101),5-np.arange(1,41)*.05]
+        d=pd.DataFrame(dict(frame=np.arange(len(h)),rank=0,height_mm=h,score=1.,original_mm=h))
+        v,t=protected_review(d)
+        finite=v[np.isfinite(v)]
+        self.assertTrue(np.all(np.maximum.accumulate(finite)-finite<=.10000001),
+                        'Cumulative retreat exceeds 0.10 mm')
+
 if __name__=='__main__': unittest.main()
