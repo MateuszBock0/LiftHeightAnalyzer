@@ -1,10 +1,15 @@
 from LiftHeightAnalyzer_v2 import *
 
-def measure(video,dest,A,annotate=True,motion_rois=None):
+def measure(video,dest,A,annotate=True,motion_rois=None,zero_reference=None):
     report=geometry_run(video,A,dest,SimpleNamespace(wick_mm=5.,substrate_mm=10.))
     if report['status']!='PROVISIONAL_STABLE':
         return dict(status='HOLD_GEOMETRY',geometry=report)
     best=report['frames'][0]['selected']; scale=json.loads((dest/'scale.json').read_text())
+    from CalibrationGuard import validate_zero
+    inferred=A.calculate_zero_anchor(scale)
+    zero_status=validate_zero(inferred,zero_reference)
+    if zero_status!='ZERO_VERIFIED':
+        return dict(status=zero_status,geometry=report)
     lines=A.generate_measurement_lines(scale)
     center=A.get_sample_center_line(tuple(best['left']),tuple(best['right']))
     cap=cv2.VideoCapture(str(video)); rows=[]; history=[]; gaps=0
@@ -52,8 +57,6 @@ def measure(video,dest,A,annotate=True,motion_rois=None):
         with (dest/(video.stem+'_data.csv')).open('w',newline='') as f:
             w=csv.DictWriter(f,fieldnames=list(rows[0])); w.writeheader(); w.writerows(rows)
         plt.plot([r['time_s'] for r in rows],[np.nan if r['height_final_measured_mm'] is None else r['height_final_measured_mm'] for r in rows]); plt.xlabel('Time (s)'); plt.ylabel('Capillary rise (mm)'); plt.savefig(dest/(video.stem+'_plot.png'),dpi=150); plt.close()
-        if annotate and adapter is not None:
-            raise ValueError('Motion-aware annotation not yet integrated; use annotate=False')
         if annotate:
             cap.set(cv2.CAP_PROP_POS_FRAMES,0); writer=None
             try:
@@ -62,7 +65,13 @@ def measure(video,dest,A,annotate=True,motion_rois=None):
                     if not ok: raise RuntimeError('Annotation decode failed')
                     view=cv2.resize(im,None,fx=.5,fy=.5); h=r['height_final_measured_mm']; color=(0,255,0) if h is not None else (0,0,255)
                     if h is not None:
-                        yy=r['front_y_px']; cv2.line(view,(int(np.polyval(best['left'],yy)/2),yy//2),(int(np.polyval(best['right'],yy)/2),yy//2),color,2)
+                        yy=r['front_y_px']
+                        p=(float(np.polyval(best['left'],yy)),yy)
+                        q=(float(np.polyval(best['right'],yy)),yy)
+                        if adapter is not None:
+                            p=adapter.map_point(r['frame'],*p)
+                            q=adapter.map_point(r['frame'],*q)
+                        cv2.line(view,tuple(int(round(v/2)) for v in p),tuple(int(round(v/2)) for v in q),color,2)
                     cv2.putText(view,f"{r['time_s']:.2f}s {r['status']} "+(f'{h:.2f} mm' if h is not None else 'UNRESOLVED'),(15,40),cv2.FONT_HERSHEY_SIMPLEX,.7,color,2)
                     if writer is None:
                         writer=cv2.VideoWriter(str(dest/(video.stem+'_marked.mp4')),cv2.VideoWriter_fourcc(*'mp4v'),fps,(view.shape[1],view.shape[0]))
