@@ -49,4 +49,18 @@ class Plateau(unittest.TestCase):
         self.assertTrue(np.all(np.maximum.accumulate(finite)-finite<=.10000001),
                         'Cumulative retreat exceeds 0.10 mm')
 
+    def test_false_high_anchor_with_later_valid_measurements(self):
+        # A false high initial plateau followed by individually small drops.
+        # The true image candidate remains available in every frame.
+        truth=np.arange(141)*.02
+        old=truth.copy()
+        old[1:]=np.maximum(truth[1:], 7.-np.arange(140)*.05)
+        rows=[]
+        for i in range(len(truth)):
+            for j,h in enumerate([old[i],truth[i]]):
+                rows.append(dict(frame=i,rank=j,height_mm=h,score=1.,original_mm=old[i]))
+        v,t=protected_review(pd.DataFrame(rows))
+        np.testing.assert_allclose(v,truth,atol=1e-8)
+        self.assertTrue(np.isfinite(v).all())
+
 if __name__=='__main__': unittest.main()
