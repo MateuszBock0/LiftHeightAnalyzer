@@ -71,15 +71,29 @@ def protected_review(d):
             v[l:r+1]=np.nan; t[l:r+1]='HOLD'
     return v,t
 
-# RC5.3: fail closed when a local review leaves a globally inconsistent path.
+
+# RC5.3: reconsider both sides of a residual drop using image candidates.
 _rc52_review = protected_review
 
 def protected_review(d):
     v,t=_rc52_review(d)
+    h,s,o,_=plan(d)
+    ids=np.flatnonzero(np.isfinite(o))
+    residual=np.flatnonzero(np.diff(o[ids]) < -.1)
+    if len(residual):
+        # A sustained false initial plateau must not become a fixed anchor.
+        # Search the complete candidate trajectory from the initial reference.
+        p=solve(h,s,{0:0})
+        if p is not None:
+            candidate=h[np.arange(len(o)),p]
+            valid=np.isfinite(candidate)
+            # Do not replace a successful local review unnecessarily.
+            vi=np.flatnonzero(np.isfinite(v))
+            if np.any(np.diff(v[vi]) < -.1) or np.any(~np.isfinite(v)):
+                v=candidate.copy()
+                t=np.where(np.isfinite(o)&np.isclose(o,v,atol=1e-8,rtol=0),'UNCHANGED','REVIEW_CANDIDATE').astype(object)
     ids=np.flatnonzero(np.isfinite(v))
     if np.any(np.diff(v[ids]) < -.1):
-        # Neither side of a remaining drop is a trustworthy anchor.
-        # Preserve the original measurements in the integration audit CSV.
         v[1:]=np.nan
         t[1:]='HOLD'
     return v,t
