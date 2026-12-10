@@ -100,3 +100,20 @@ def protected_review(d):
         v[1:]=np.nan
         t[1:]='HOLD'
     return v,t
+
+# Final cumulative-retreat gate: retain only observations within tolerance
+# of the highest previously retained observation. Never clamp or interpolate.
+_rc53_local_review = protected_review
+
+def protected_review(d):
+    v,t=_rc53_local_review(d)
+    peak=-np.inf
+    for i,x in enumerate(v):
+        if not np.isfinite(x):
+            continue
+        if peak-x > .1+1e-8:
+            v[i]=np.nan
+            t[i]='HOLD'
+        else:
+            peak=max(peak,x)
+    return v,t
