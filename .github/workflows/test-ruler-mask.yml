@@ -12,5 +12,5 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install numpy opencv-python-headless
-      - run: python -m unittest -v test_ruler_mask
+      - run: python -m unittest -v test_ruler_mask test_ruler_motion
         working-directory: v2
