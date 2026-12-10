@@ -19,4 +19,26 @@ class Plateau(unittest.TestCase):
         v,t=protected_review(pd.DataFrame(rows))
         self.assertTrue(np.isnan(v[1:]).all())
 
+    def test_clean_preserved(self):
+        h=np.linspace(0,20,2697)
+        d=pd.DataFrame(dict(frame=np.arange(len(h)),rank=0,height_mm=h,score=1.,original_mm=h))
+        v,t=protected_review(d)
+        np.testing.assert_array_equal(v,h)
+        self.assertTrue((t=='UNCHANGED').all())
+
+    def test_terminal_missing_preserved(self):
+        h=np.array([0.,.1,.2,.3,np.nan])
+        d=pd.DataFrame(dict(frame=np.arange(len(h)),rank=0,height_mm=h,score=1.,original_mm=h))
+        v,t=protected_review(d)
+        np.testing.assert_array_equal(v[:-1],h[:-1])
+        self.assertTrue(np.isnan(v[-1]))
+
+    def test_weak_alternative_not_accepted(self):
+        rows=[]
+        for i,h in enumerate([0,27,27,1,1.1,1.2,1.3]):
+            for j,(x,s) in enumerate([(h,1.),(i*.1,.1)]):
+                rows.append(dict(frame=i,rank=j,height_mm=x,score=s,original_mm=h))
+        v,t=protected_review(pd.DataFrame(rows))
+        self.assertTrue(np.isnan(v[1:]).all())
+
 if __name__=='__main__': unittest.main()
