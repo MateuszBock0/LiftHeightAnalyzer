@@ -63,4 +63,28 @@ class Plateau(unittest.TestCase):
         np.testing.assert_allclose(v,truth,atol=1e-8)
         self.assertTrue(np.isfinite(v).all())
 
+class GeometryZero(unittest.TestCase):
+    def primitives(self):
+        # Execute actual calibration functions without GUI/video dependencies.
+        import ast
+        from pathlib import Path
+        tree=ast.parse(Path(__file__).with_name('LiftHeightAnalyzer.py').read_text(encoding='utf-8-sig'))
+        names={'calculate_zero_anchor','select_top_down_major_scale'}
+        selected=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in names]
+        env={'np':np,'BOTTOM_REFERENCE_INTERVALS':4,'TOP_MAJOR_VALUE':75,'BOTTOM_MAJOR_VALUE':5,'MAJOR_STEP':5}
+        exec(compile(ast.Module(body=selected,type_ignores=[]),'calibration','exec'),env)
+        return env
+    def test_zero_regular_tilted_rulers(self):
+        a=self.primitives()
+        pairs=[(100+150*i,120+155*i) for i in range(15)]
+        z=a['calculate_zero_anchor'](a['select_top_down_major_scale'](pairs))
+        self.assertEqual(z,dict(value=0,left_y=2350.,right_y=2445.))
+    def test_zero_missing_top_tick_with_extra_bottom_tick(self):
+        a=self.primitives()
+        # True ticks 70 through 0, but selector assumes 75 through 5.
+        pairs=[(250+150*i,275+155*i) for i in range(15)]
+        z=a['calculate_zero_anchor'](a['select_top_down_major_scale'](pairs))
+        self.assertEqual(z['left_y'],2350.,'Zero must not shift one major division')
+        self.assertEqual(z['right_y'],2445.)
+
 if __name__=='__main__': unittest.main()
