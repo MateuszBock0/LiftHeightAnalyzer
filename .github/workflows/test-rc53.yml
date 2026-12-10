@@ -12,5 +12,5 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install numpy pandas
-      - run: python -m unittest test_rc53_plateau
+      - run: python -m unittest test_rc53_plateau test_rc53_review
         working-directory: v2
