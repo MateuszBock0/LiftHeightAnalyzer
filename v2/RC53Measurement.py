@@ -12,7 +12,7 @@ def measure(video,dest,A,annotate=True,motion_rois=None,zero_reference=None):
         return dict(status=zero_status,geometry=report)
     lines=A.generate_measurement_lines(scale)
     center=A.get_sample_center_line(tuple(best['left']),tuple(best['right']))
-    cap=cv2.VideoCapture(str(video)); rows=[]; history=[]; gaps=0
+    cap=cv2.VideoCapture(str(video)); rows=[]; history=[]; gaps=0; captured=[]
     try:
         ok,first=cap.read(); fps=cap.get(cv2.CAP_PROP_FPS); n=int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
         if not ok or not np.isfinite(fps) or fps<=0 or n<=0: raise RuntimeError('Invalid video')
@@ -38,6 +38,7 @@ def measure(video,dest,A,annotate=True,motion_rois=None,zero_reference=None):
             y,L,T=profiles(im,best['left'],best['right'],zero)
             if i==0: L0,T0=L,T
             idx,scores=candidates(L,T,L0,T0); q,h,reason,margin,ranked=select(idx,scores[-1],y,sy,sh,history)
+            captured.append([(float(hh),int(y[idx[j]]),float(v)) for j,hh,v,_ in ranked])
             yy=int(y[idx[q]])
             if i==0: h=0.; reason='initial_zero'; yy=int(zero)
             accepted=reason in ('accepted','initial_zero')
@@ -54,6 +55,8 @@ def measure(video,dest,A,annotate=True,motion_rois=None,zero_reference=None):
             r['height_final_measured_mm']=None if i in flags else r['adaptive_mm']
             r['status']='isolated_excursion' if i in flags else r['reason']
             r['front_y_final_measured_px']=r['front_y_px'] if r['height_final_measured_mm'] is not None else None
+        from RC53Review import review_rows
+        rows=review_rows(rows,captured,dest,video.stem)
         with (dest/(video.stem+'_data.csv')).open('w',newline='') as f:
             w=csv.DictWriter(f,fieldnames=list(rows[0])); w.writeheader(); w.writerows(rows)
         plt.plot([r['time_s'] for r in rows],[np.nan if r['height_final_measured_mm'] is None else r['height_final_measured_mm'] for r in rows]); plt.xlabel('Time (s)'); plt.ylabel('Capillary rise (mm)'); plt.savefig(dest/(video.stem+'_plot.png'),dpi=150); plt.close()
@@ -65,7 +68,7 @@ def measure(video,dest,A,annotate=True,motion_rois=None,zero_reference=None):
                     if not ok: raise RuntimeError('Annotation decode failed')
                     view=cv2.resize(im,None,fx=.5,fy=.5); h=r['height_final_measured_mm']; color=(0,255,0) if h is not None else (0,0,255)
                     if h is not None:
-                        yy=r['front_y_px']
+                        yy=int(r['front_y_final_measured_px'])
                         p=(float(np.polyval(best['left'],yy)),yy)
                         q=(float(np.polyval(best['right'],yy)),yy)
                         if adapter is not None:
