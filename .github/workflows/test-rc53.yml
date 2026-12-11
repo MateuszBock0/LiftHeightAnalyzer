@@ -1,16 +1,26 @@
-name: RC5.3 plateau regression
+name: RC5.3 portable and integration tests
 on:
   push:
+    branches: [development/rc5.3, integration/rc5.3-gui-review-qa]
+  pull_request:
     branches: [development/rc5.3]
   workflow_dispatch:
 jobs:
-  test:
+  portable-tests:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: pip install numpy pandas
-      - run: python -m unittest test_rc53_plateau test_rc53_review
+      - run: python -m pip install numpy pandas opencv-python-headless pillow matplotlib
+      - name: Run portable review and self-tests
+        working-directory: rc53_portable
+        run: |
+          python -m unittest test_portable_review -v
+          python app.py --self-test
+      - name: Run existing RC5.3 regression tests
+        run: |
+          python -m pip install numpy pandas
+          python -m unittest test_rc53_plateau test_rc53_review
         working-directory: v2
