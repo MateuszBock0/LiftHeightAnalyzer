@@ -36,12 +36,8 @@ def export(video,rows,out,progress=lambda x:None):
     export_segmented(video,rows,out,progress)
 
 def automatic_profile(video):
-    # Only validated recording families; never silently guess unknown geometry.
-    name=Path(video).stem.casefold()
-    matches=[p for p in CONFIG if p.casefold() in name]
-    if len(matches)!=1:
-        raise ValueError('Unsupported recording name. Automatic geometry recognition for new recordings is not validated yet.')
-    return matches[0]
+    from GeometryAuto import identify
+    return identify(video,CONFIG)
 
 def process(video,progress):
     import time
@@ -53,7 +49,7 @@ def process(video,progress):
     progress('Exporting results',0)
     export(p,rows,out,lambda n:progress('Exporting results',n))
     held=sum(r['final_y'] is None for r in rows)
-    (out/'summary.txt').write_text(f'Profile: {profile} (filename-based)\nFrames: {len(rows)}\nHOLD: {held}\nRelative pixels only; no verified physical zero.\n',encoding='utf-8')
+    (out/'summary.txt').write_text(f'Profile: {profile} (image-based, provisional)\nFrames: {len(rows)}\nHOLD: {held}\nRelative pixels only; no verified physical zero.\n',encoding='utf-8')
     # Plot measured relative displacement, leaving HOLD gaps unconnected.
     import matplotlib
     matplotlib.use('Agg')
