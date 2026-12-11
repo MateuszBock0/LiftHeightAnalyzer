@@ -35,63 +35,60 @@ def decide(rows,i,y):
 def export(video,rows,out,progress=lambda x:None):
     export_segmented(video,rows,out,progress)
 
+def automatic_profile(video):
+    # Only validated recording families; never silently guess unknown geometry.
+    name=Path(video).stem.casefold()
+    matches=[p for p in CONFIG if p.casefold() in name]
+    if len(matches)!=1:
+        raise ValueError('Unsupported recording name. Automatic geometry recognition for new recordings is not validated yet.')
+    return matches[0]
+
+def process(video,progress):
+    import time
+    p=Path(video)
+    profile=automatic_profile(p)
+    out=p.parent/(p.stem+'_RC53_'+str(time.time_ns()))
+    progress('Analysing video',0)
+    rows=analyse(p,profile,lambda n:progress('Analysing video',n))
+    progress('Exporting results',0)
+    export(p,rows,out,lambda n:progress('Exporting results',n))
+    held=sum(r['final_y'] is None for r in rows)
+    (out/'summary.txt').write_text(f'Profile: {profile} (filename-based)\nFrames: {len(rows)}\nHOLD: {held}\nRelative pixels only; no verified physical zero.\n',encoding='utf-8')
+    return out, len(rows), held
+
 def gui():
     import tkinter as tk
     from tkinter import ttk,filedialog,messagebox
-    from PIL import Image,ImageTk
-    root=tk.Tk();root.title('LiftHeightAnalyzer RC5.3 — development'); rows=[]; video=None; q=queue.Queue(); busy=False
-    profile=tk.StringVar(value='Top1mI'); status=tk.StringVar(value='Select video and matching geometry profile'); idx=tk.IntVar(); choice=tk.StringVar()
-    bar=ttk.Frame(root);bar.pack(fill='x'); image=tk.Label(root);image.pack(); info=ttk.Label(root,textvariable=status);info.pack(); combo=ttk.Combobox(root,textvariable=choice,state='readonly');combo.pack()
-    def show(*_):
-        if not rows:return
-        i=max(0,min(len(rows)-1,idx.get()));r=rows[i]; cap=cv2.VideoCapture(video);cap.set(cv2.CAP_PROP_POS_FRAMES,i);ok,im=cap.read();cap.release()
-        if not ok:return
-        im=cv2.resize(im,(540,960)); y=r['final_image_y']
-        if y is not None:cv2.line(im,(0,round(y)),(539,round(y)),(0,255,0),2)
-        pic=ImageTk.PhotoImage(Image.fromarray(cv2.cvtColor(cv2.resize(im,(360,640)),cv2.COLOR_BGR2RGB)));image.configure(image=pic);image.image=pic
-        combo['values']=['HOLD']+[str(v) for v,s in r['candidates']];choice.set('HOLD' if r['final_y'] is None else str(r['final_y']));status.set(f'Frame {i}: {r["final_status"]} | relative px: {r["relative_px"]}')
-    def open_video():
-        nonlocal video,rows
-        if busy:return
-        p=filedialog.askopenfilename(filetypes=[('Video','*.mp4 *.avi *.mov')])
-        if p:video=p;rows=[];status.set(p)
-    def load():
-        nonlocal rows
-        if busy or not video:return
-        p=filedialog.askopenfilename(filetypes=[('CSV','*.csv')])
-        if p:
-            try:rows=load_rows(p);scale.configure(to=len(rows)-1);idx.set(0);show()
-            except Exception as e:messagebox.showerror('Error',str(e))
-    def start(fn):
-        nonlocal busy
-        if busy:return
-        busy=True
+    import os
+    root=tk.Tk();root.title('LiftHeightAnalyzer RC5.3 — automatic');root.geometry('560x300')
+    q=queue.Queue(); result=None
+    status=tk.StringVar(value='Choose a video to start automatic analysis.')
+    ttk.Label(root,text='LiftHeightAnalyzer',font=('Segoe UI',20,'bold')).pack(pady=(24,8))
+    ttk.Label(root,textvariable=status,wraplength=500,justify='center').pack(pady=12)
+    progress=ttk.Progressbar(root,mode='indeterminate',length=460);progress.pack(pady=8)
+    def choose():
+        nonlocal result
+        p=filedialog.askopenfilename(filetypes=[('Video','*.mp4 *.avi *.mov'),('All files','*.*')])
+        if not p:return
+        result=None;open_btn.configure(state='disabled');select_btn.configure(state='disabled');progress.start(12)
         def worker():
-            try:q.put(('done',fn()))
+            try:q.put(('done',process(p,lambda s,n:q.put(('progress',f'{s}: {n} frames')))))
             except Exception as e:q.put(('error',str(e)))
         threading.Thread(target=worker,daemon=True).start()
-    def run():
-        if video:
-            v,p=video,profile.get();start(lambda:analyse(v,p,lambda n:q.put(('progress',n))))
-    def save():
-        if not rows or busy:return
-        p=filedialog.askdirectory()
-        if p:start(lambda:export(video,rows,p,lambda n:q.put(('progress',n))))
-    def accept():
-        if rows and not busy:
-            try:decide(rows,idx.get(),None if choice.get()=='HOLD' else float(choice.get()));show()
-            except Exception as e:messagebox.showerror('Error',str(e))
+    def open_results():
+        if result is not None:os.startfile(str(result))
     def poll():
-        nonlocal busy,rows
+        nonlocal result
         while not q.empty():
             k,v=q.get()
-            if k=='progress':status.set(f'Processed {v} frames')
+            if k=='progress':status.set(v)
             else:
-                busy=False
-                if k=='error':messagebox.showerror('Error',v)
-                elif v is not None:rows=v;scale.configure(to=len(rows)-1);idx.set(0);show()
-                else:status.set('Export complete')
+                progress.stop();select_btn.configure(state='normal')
+                if k=='error':status.set('Analysis stopped.');messagebox.showerror('Analysis error',v)
+                else:
+                    result,n,h=v;status.set(f'Finished: {n} frames, {h} HOLD. Results saved beside video.');open_btn.configure(state='normal')
         root.after(100,poll)
-    for label,fn in [('Video',open_video),('Load CSV',load),('Analyse',run),('Export',save)]:ttk.Button(bar,text=label,command=fn).pack(side='left')
-    ttk.Combobox(bar,textvariable=profile,values=list(CONFIG),state='readonly',width=12).pack(side='left');ttk.Button(root,text='Apply candidate / HOLD',command=accept).pack();scale=tk.Scale(root,from_=0,to=0,orient='horizontal',variable=idx,command=show);scale.pack(fill='x');root.after(100,poll);root.mainloop()
+    select_btn=ttk.Button(root,text='Choose video',command=choose);select_btn.pack(pady=10)
+    open_btn=ttk.Button(root,text='Open results',command=open_results,state='disabled');open_btn.pack()
+    root.after(100,poll);root.mainloop()
 if __name__=='__main__':gui()
