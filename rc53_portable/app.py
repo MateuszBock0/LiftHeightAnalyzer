@@ -102,4 +102,18 @@ def gui():
     select_btn=ttk.Button(root,text='Choose video',command=choose);select_btn.pack(pady=10)
     open_btn=ttk.Button(root,text='Open results',command=open_results,state='disabled');open_btn.pack()
     root.after(100,poll);root.mainloop()
-if __name__=='__main__':gui()
+def self_test():
+    import tkinter as tk
+    from GeometryAuto import SIGNATURES
+    from ScaleCalibration import ScaleCalibration
+    assert len(SIGNATURES)==3
+    c=ScaleCalibration([100,150,200,250],[102,152,202,252],5.0)
+    assert abs(c.coordinate(176)-7.5)<1e-9
+    assert abs(c.relative_rise(152,202)-5.0)<1e-9
+    assert c.coordinate(80) is None
+    root=tk.Tk(); root.withdraw(); root.update_idletasks(); root.destroy()
+    print('RC53_SELF_TEST_PASS')
+
+if __name__=='__main__':
+    if '--self-test' in sys.argv:self_test()
+    else:gui()
