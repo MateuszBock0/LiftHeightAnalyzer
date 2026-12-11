@@ -54,6 +54,21 @@ def process(video,progress):
     export(p,rows,out,lambda n:progress('Exporting results',n))
     held=sum(r['final_y'] is None for r in rows)
     (out/'summary.txt').write_text(f'Profile: {profile} (filename-based)\nFrames: {len(rows)}\nHOLD: {held}\nRelative pixels only; no verified physical zero.\n',encoding='utf-8')
+    # Plot measured relative displacement, leaving HOLD gaps unconnected.
+    import matplotlib
+    matplotlib.use('Agg')
+    from matplotlib import pyplot as plt
+    cap=cv2.VideoCapture(str(p))
+    fps=cap.get(cv2.CAP_PROP_FPS)
+    cap.release()
+    if not math.isfinite(fps) or fps<=0: raise ValueError('Invalid FPS')
+    fig,ax=plt.subplots(figsize=(10,5))
+    ax.plot([r['frame']/fps for r in rows],[float('nan') if r['relative_px'] is None else r['relative_px'] for r in rows])
+    ax.set(xlabel='Time [s]',ylabel='Relative displacement [px at 540 x 960]',title='Capillary front displacement — physical zero unverified')
+    ax.grid(True,alpha=.3)
+    fig.tight_layout()
+    fig.savefig(out/'trajectory.png',dpi=180)
+    plt.close(fig)
     return out, len(rows), held
 
 def gui():
