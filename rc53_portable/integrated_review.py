@@ -1,19 +1,41 @@
 """Direction-neutral review; explicit candidate acceptance only."""
 from ReviewFront_v2 import review
 
+
 def integrate(rows, decisions=None, reference=60):
-    decisions=decisions or {}
-    out=review(rows)
-    for r in out:
-        f=r['frame']; y=r['original_y']; flagged=r['review_status']=='REVIEW_JUMP'
-        r['final_y']=None if flagged else y
-        r['final_status']='HOLD_REVIEW' if flagged else ('HOLD' if y is None else 'CANDIDATE')
-        if f in decisions:
-            if not flagged or y is None or f==0: raise ValueError(f'Invalid review decision {f}')
-            chosen=decisions[f]
-            if not any(v==chosen for v,s in r['candidates']): raise ValueError(f'Not an image candidate {f}')
-            r['final_y']=chosen; r['final_status']='REVIEW_ACCEPTED'
-        r['final_image_y']=None if r['final_y'] is None else r['final_y']+r['dy']
-    ref=next((r['final_y'] for r in out if r['frame']==reference),None)
-    for r in out: r['relative_px']=None if ref is None or r['final_y'] is None else ref-r['final_y']
+    decisions = decisions or {}
+    out = review(rows)
+    for row in out:
+        frame = row["frame"]
+        original_y = row["original_y"]
+        flagged = row["review_status"] == "REVIEW_JUMP"
+        row["final_y"] = None if flagged else original_y
+        row["final_status"] = ("HOLD_REVIEW" if flagged else
+                               "HOLD" if original_y is None else "CANDIDATE")
+        if frame in decisions:
+            if frame == 0:
+                if decisions[frame] is not None:
+                    raise ValueError("Frame 0 cannot be assigned a physical zero")
+                row["final_y"] = None
+                row["final_status"] = "HOLD_USER"
+                continue
+            if not flagged:
+                raise ValueError(f"Frame {frame} is not flagged for review")
+            chosen = decisions[frame]
+            if chosen is None:
+                row["final_y"] = None
+                row["final_status"] = "HOLD_USER"
+            else:
+                if not any(float(value) == float(chosen)
+                           for value, score in row.get("candidates", [])):
+                    raise ValueError(f"Not an image candidate at frame {frame}")
+                row["final_y"] = float(chosen)
+                row["final_status"] = "REVIEW_ACCEPTED"
+        row["final_image_y"] = (None if row["final_y"] is None else
+                                row["final_y"] + float(row.get("dy") or 0.0))
+    ref_y = next((row["final_y"] for row in out
+                  if row["frame"] == reference), None)
+    for row in out:
+        row["relative_px"] = (None if ref_y is None or row["final_y"] is None
+                              else ref_y - row["final_y"])
     return out
