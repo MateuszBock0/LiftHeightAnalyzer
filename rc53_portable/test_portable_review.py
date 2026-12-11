@@ -35,7 +35,7 @@ class TestReviewIntegration(unittest.TestCase):
             integrate(sample_rows(), {1: 100.0}, reference=1)
 
     def test_reference_frame_is_not_inferred(self):
-        result = integrate(sample_rows(), {1: None}, reference=1)
+        result = integrate(sample_rows(), reference=0)
         self.assertTrue(all(row["relative_px"] is None for row in result))
 
 
