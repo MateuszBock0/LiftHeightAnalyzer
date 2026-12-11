@@ -1,119 +1,210 @@
-import csv,json,math,threading,queue,sys
+import csv, json, math, queue, sys, threading, time, hashlib
 from pathlib import Path
 import cv2
-from RelativeFront import Detector,CONFIG
+from RelativeFront import Detector, CONFIG
 from integrated_review import integrate
 from segment_export import export as export_segmented
 
-def load_rows(path):
-    with open(path,newline='') as f: rows=list(csv.DictReader(f))
-    for r in rows:
-        r['frame']=int(r['frame']); r['candidates']=json.loads(r['candidates'])
-        for k in ('aligned_y','image_y','dy','score','final_y','final_image_y','relative_px'):
-            if k in r:r[k]=float(r[k]) if r[k] else None
-    if [r['frame'] for r in rows]!=list(range(len(rows))): raise ValueError('Non-contiguous frames')
+
+def analyse(video, profile, progress=lambda n: None):
+    cap = cv2.VideoCapture(str(video))
+    rows = []
+    try:
+        ok, image = cap.read()
+        if not ok:
+            raise ValueError("Cannot read video")
+        detector = Detector(image, *CONFIG[profile])
+        while ok:
+            rows.append(detector.measure(image, len(rows), True))
+            progress(len(rows))
+            ok, image = cap.read()
+    finally:
+        cap.release()
     return rows
 
-def analyse(video,profile,progress=lambda x:None):
-    cap=cv2.VideoCapture(str(video)); rows=[]
-    try:
-        ok,im=cap.read()
-        if not ok: raise ValueError('Cannot read video')
-        d=Detector(im,*CONFIG[profile])
-        while ok:
-            rows.append(d.measure(im,len(rows),True)); progress(len(rows)); ok,im=cap.read()
-    finally:cap.release()
-    return integrate(rows)
 
-def decide(rows,i,y):
-    r=rows[i]
-    if y is not None and (i==0 or not any(float(v)==y for v,s in r['candidates'])):raise ValueError('Choose an existing image candidate')
-    r.update(final_y=y,final_image_y=None if y is None else y+r['dy'],final_status='HOLD_MANUAL' if y is None else 'REVIEW_ACCEPTED',visual_review='USER_DECISION')
-    ref=rows[60]['final_y'] if len(rows)>60 else None
-    for a in rows:a['relative_px']=None if ref is None or a['final_y'] is None else ref-a['final_y']
+def write_qa_report(video, profile, rows, out):
+    import hashlib
+    digest = hashlib.sha256()
+    with Path(video).open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    statuses = {}
+    for row in rows:
+        key = row["final_status"]
+        statuses[key] = statuses.get(key, 0) + 1
+    reference = next((r["final_y"] for r in rows if r["frame"] == 60), None)
+    report = {
+        "recording": Path(video).name,
+        "input_sha256": digest.hexdigest(),
+        "profile": profile,
+        "profile_status": "IMAGE_SIGNATURE_MATCH_PROVISIONAL",
+        "frames": len(rows),
+        "status_counts": statuses,
+        "reference_frame": 60,
+        "reference_y_px": reference,
+        "relative_displacement_available": reference is not None,
+        "physical_zero": "NOT_ESTABLISHED",
+        "monotonicity_enforced": False,
+        "manual_review_required": sum(r["final_status"] in ("HOLD", "HOLD_REVIEW", "HOLD_USER") for r in rows),
+        "review_decisions": sum(r["final_status"] == "REVIEW_ACCEPTED" for r in rows),
+        "limitations": [
+            "Relative pixel displacement only; no physical scale or zero is established.",
+            "Geometry profile is selected from empirical image signatures.",
+            "Candidate acceptance is a visual review decision, not independent scientific validation."
+        ]
+    }
+    (Path(out) / "qa_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    return report
 
-def export(video,rows,out,progress=lambda x:None):
-    export_segmented(video,rows,out,progress)
-
-def automatic_profile(video):
-    from GeometryAuto import identify
-    return identify(video,CONFIG)
-
-def process(video,progress):
-    import time
-    p=Path(video)
-    profile=automatic_profile(p)
-    out=p.parent/(p.stem+'_RC53_'+str(time.time_ns()))
-    progress('Analysing video',0)
-    rows=analyse(p,profile,lambda n:progress('Analysing video',n))
-    progress('Exporting results',0)
-    export(p,rows,out,lambda n:progress('Exporting results',n))
-    held=sum(r['final_y'] is None for r in rows)
-    (out/'summary.txt').write_text(f'Profile: {profile} (image-based, provisional)\nFrames: {len(rows)}\nHOLD: {held}\nRelative pixels only; no verified physical zero.\n',encoding='utf-8')
-    # Plot measured relative displacement, leaving HOLD gaps unconnected.
-    import matplotlib
-    matplotlib.use('Agg')
-    from matplotlib import pyplot as plt
-    cap=cv2.VideoCapture(str(p))
-    fps=cap.get(cv2.CAP_PROP_FPS)
-    cap.release()
-    if not math.isfinite(fps) or fps<=0: raise ValueError('Invalid FPS')
-    fig,ax=plt.subplots(figsize=(10,5))
-    ax.plot([r['frame']/fps for r in rows],[float('nan') if r['relative_px'] is None else r['relative_px'] for r in rows])
-    ax.set(xlabel='Time [s]',ylabel='Relative displacement [px at 540 x 960]',title='Capillary front displacement — physical zero unverified')
-    ax.grid(True,alpha=.3)
-    fig.tight_layout()
-    fig.savefig(out/'trajectory.png',dpi=180)
-    plt.close(fig)
-    return out, len(rows), held
 
 def gui():
     import tkinter as tk
-    from tkinter import ttk,filedialog,messagebox
+    from tkinter import ttk, filedialog, messagebox
     import os
-    root=tk.Tk();root.title('LiftHeightAnalyzer RC5.3 — automatic');root.geometry('560x300')
-    q=queue.Queue(); result=None
-    status=tk.StringVar(value='Choose a video to start automatic analysis.')
-    ttk.Label(root,text='LiftHeightAnalyzer',font=('Segoe UI',20,'bold')).pack(pady=(24,8))
-    ttk.Label(root,textvariable=status,wraplength=500,justify='center').pack(pady=12)
-    progress=ttk.Progressbar(root,mode='indeterminate',length=460);progress.pack(pady=8)
-    def choose():
-        nonlocal result
-        p=filedialog.askopenfilename(filetypes=[('Video','*.mp4 *.avi *.mov'),('All files','*.*')])
-        if not p:return
-        result=None;open_btn.configure(state='disabled');select_btn.configure(state='disabled');progress.start(12)
-        def worker():
-            try:q.put(('done',process(p,lambda s,n:q.put(('progress',f'{s}: {n} frames')))))
-            except Exception as e:q.put(('error',str(e)))
-        threading.Thread(target=worker,daemon=True).start()
-    def open_results():
-        if result is not None:os.startfile(str(result))
-    def poll():
-        nonlocal result
-        while not q.empty():
-            k,v=q.get()
-            if k=='progress':status.set(v)
-            else:
-                progress.stop();select_btn.configure(state='normal')
-                if k=='error':status.set('Analysis stopped.');messagebox.showerror('Analysis error',v)
-                else:
-                    result,n,h=v;status.set(f'Finished: {n} frames, {h} HOLD. Results saved beside video.');open_btn.configure(state='normal')
-        root.after(100,poll)
-    select_btn=ttk.Button(root,text='Choose video',command=choose);select_btn.pack(pady=10)
-    open_btn=ttk.Button(root,text='Open results',command=open_results,state='disabled');open_btn.pack()
-    root.after(100,poll);root.mainloop()
-def self_test():
-    import tkinter as tk
-    from GeometryAuto import SIGNATURES
-    from ScaleCalibration import ScaleCalibration
-    assert len(SIGNATURES)==3
-    c=ScaleCalibration([100,150,200,250],[102,152,202,252],5.0)
-    assert abs(c.coordinate(176)-7.5)<1e-9
-    assert abs(c.relative_rise(152,202)-5.0)<1e-9
-    assert c.coordinate(80) is None
-    root=tk.Tk(); root.withdraw(); root.update_idletasks(); root.destroy()
-    print('RC53_SELF_TEST_PASS')
+    from integrated_review import integrate
+    from review_gui import ReviewDialog
 
-if __name__=='__main__':
-    if '--self-test' in sys.argv:self_test()
-    else:gui()
+    root = tk.Tk()
+    root.title("LiftHeightAnalyzer RC5.3")
+    root.geometry("650x390")
+    events = queue.Queue()
+    state = {"video": None, "profile": None, "rows": None, "output": None}
+
+    status = tk.StringVar(value="Select an experimental recording to begin.")
+    detail = tk.StringVar(value="Analysis → visual review → exports → QA report")
+    ttk.Label(root, text="LiftHeightAnalyzer RC5.3", font=("Segoe UI", 19, "bold")).pack(pady=(24, 8))
+    ttk.Label(root, textvariable=status, wraplength=590, justify="center").pack(pady=8)
+    ttk.Label(root, textvariable=detail, wraplength=590, justify="center").pack(pady=4)
+    progress = ttk.Progressbar(root, mode="indeterminate", length=520)
+    progress.pack(pady=14)
+
+    def start_analysis():
+        video = filedialog.askopenfilename(filetypes=[("Video recordings", "*.mp4 *.avi *.mov *.mkv"), ("All files", "*.*")])
+        if not video:
+            return
+        state.update(video=Path(video), rows=None, output=None)
+        choose.configure(state="disabled")
+        progress.start(12)
+        status.set("Analysing frames and generating image candidates…")
+        detail.set(str(video))
+
+        def worker():
+            try:
+                from GeometryAuto import identify
+                profile = identify(video, CONFIG)
+                rows = analyse(video, profile, lambda n: events.put(("progress", f"Analysed {n} frames")))
+                events.put(("analysis_done", (profile, rows)))
+            except Exception as error:
+                events.put(("error", str(error)))
+        threading.Thread(target=worker, daemon=True).start()
+
+    def begin_export(profile, rows):
+        try:
+            reviewed = integrate(rows, state.pop("decisions", {}))
+        except Exception as error:
+            progress.stop()
+            choose.configure(state="normal")
+            messagebox.showerror("Review integration error", str(error))
+            return
+        state["rows"] = reviewed
+        video = state["video"]
+        output = video.parent / (video.stem + "_RC53_" + str(time.time_ns()))
+        state["output"] = output
+        status.set("Exporting CSV, annotated videos and QA report…")
+        detail.set("HOLD frames remain explicitly unresolved.")
+        progress.start(12)
+
+        def worker():
+            try:
+                complete = export_segmented(video, reviewed, output,
+                    lambda n: events.put(("progress", f"Exported {n} frames")))
+                if not complete:
+                    raise RuntimeError("Segment export did not complete.")
+                write_qa_report(video, profile, reviewed, output)
+                fps_cap = cv2.VideoCapture(str(video))
+                fps = fps_cap.get(cv2.CAP_PROP_FPS)
+                fps_cap.release()
+                import matplotlib
+                matplotlib.use("Agg")
+                from matplotlib import pyplot as plt
+                fig, ax = plt.subplots(figsize=(10, 5))
+                ax.plot([r["frame"] / fps for r in reviewed],
+                        [float("nan") if r["relative_px"] is None else r["relative_px"] for r in reviewed])
+                ax.set(xlabel="Time [s]", ylabel="Relative displacement [px at 540 × 960]",
+                       title="Capillary front displacement — physical zero unverified")
+                ax.grid(True, alpha=.3)
+                fig.tight_layout()
+                fig.savefig(output / "trajectory.png", dpi=180)
+                plt.close(fig)
+                events.put(("export_done", output))
+            except Exception as error:
+                events.put(("error", str(error)))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def open_review(profile, rows):
+        progress.stop()
+        state["profile"] = profile
+        state["rows"] = rows
+        status.set(f"Analysis complete: {len(rows)} frames. Visual review is required.")
+        detail.set(f"Detected geometry: {profile} (provisional image-signature match)")
+        ReviewDialog(root, state["video"], rows,
+                     lambda decisions: (state.update(decisions=decisions), begin_export(profile, rows)))
+
+    def poll():
+        while not events.empty():
+            kind, value = events.get()
+            if kind == "progress":
+                status.set(value)
+            elif kind == "analysis_done":
+                open_review(*value)
+            elif kind == "export_done":
+                progress.stop()
+                choose.configure(state="normal")
+                output = value
+                status.set("Processing and export completed.")
+                detail.set(str(output))
+                messagebox.showinfo("RC5.3 complete", f"Results saved to:\n{output}")
+            elif kind == "error":
+                progress.stop()
+                choose.configure(state="normal")
+                status.set("Processing stopped.")
+                messagebox.showerror("RC5.3 error", value)
+        root.after(100, poll)
+
+    choose = ttk.Button(root, text="Select video and analyse", command=start_analysis)
+    choose.pack(pady=12)
+    ttk.Label(root, text="No physical zero or monotonicity is imposed. Review decisions are recorded separately.",
+              wraplength=590, justify="center").pack(pady=10)
+    root.after(100, poll)
+    root.mainloop()
+
+
+def self_test():
+    from integrated_review import integrate
+    rows = [
+        {"frame": 0, "aligned_y": None, "image_y": None, "dy": 0.0, "score": 0.0, "status": "HOLD", "candidates": []},
+        {"frame": 1, "aligned_y": 100.0, "image_y": 100.0, "dy": 0.0, "score": 2.0, "status": "CANDIDATE", "candidates": [(100.0, 2.0)]},
+        {"frame": 2, "aligned_y": 110.0, "image_y": 110.0, "dy": 0.0, "score": 2.0, "status": "CANDIDATE", "candidates": [(110.0, 2.0), (105.0, 1.0)]},
+        {"frame": 3, "aligned_y": 99.0, "image_y": 99.0, "dy": 0.0, "score": 2.0, "status": "CANDIDATE", "candidates": [(99.0, 2.0)]},
+    ]
+    reviewed = integrate(rows, {2: 105.0}, reference=1)
+    assert reviewed[0]["final_status"] == "HOLD"
+    assert reviewed[2]["final_y"] == 105.0
+    assert reviewed[2]["final_status"] == "REVIEW_ACCEPTED"
+    assert reviewed[1]["relative_px"] == 0.0
+    try:
+        integrate(rows, {2: 104.0}, reference=1)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Non-candidate decision was accepted")
+    print("RC53_SELF_TEST_PASS")
+
+
+if __name__ == "__main__":
+    if "--self-test" in sys.argv:
+        self_test()
+    else:
+        gui()
