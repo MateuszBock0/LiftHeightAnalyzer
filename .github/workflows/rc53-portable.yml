@@ -1,8 +1,10 @@
 name: RC5.3 Windows portable
 on:
   push:
-    branches: [development/rc5.3]
+    branches: [development/rc5.3, integration/rc5.3-gui-review-qa]
     paths: ['rc53_portable/**']
+  pull_request:
+    branches: [development/rc5.3]
   workflow_dispatch:
 permissions:
   contents: read
