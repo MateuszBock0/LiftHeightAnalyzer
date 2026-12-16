@@ -1,8 +1,8 @@
 name: RC5.3 Windows portable
 on:
   push:
-    branches: [development/rc5.3, integration/rc5.3-gui-review-qa]
-    paths: ['rc53_portable/**']
+    branches: [development/rc5.3, integration/rc5.3-gui-review-qa, integration/rc53-physical-hardened]
+    paths: ['rc53_portable/**', '.github/workflows/rc53-portable.yml']
   pull_request:
     branches: [development/rc5.3]
   workflow_dispatch:
@@ -31,6 +31,10 @@ jobs:
           & tools/ffmpeg.exe -version
           & tools/ffprobe.exe -version
           Get-ChildItem "$env:ChocolateyInstall/lib/ffmpeg/tools" -Recurse -File | Where-Object { $_.Name -match '^(LICENSE|COPYING)' } | Copy-Item -Destination tools/
+      - name: Test source
+        run: |
+          python -m pip install -r requirements.txt
+          python -m unittest discover -v
       - name: Build
         shell: cmd
         run: build_windows.bat

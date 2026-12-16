@@ -67,7 +67,7 @@ def gui():
 
     root = tk.Tk()
     root.title("LiftHeightAnalyzer RC5.3")
-    root.geometry("650x390")
+    root.geometry("650x440")
     events = queue.Queue()
     state = {"video": None, "profile": None, "rows": None, "output": None}
 
@@ -85,6 +85,7 @@ def gui():
             return
         state.update(video=Path(video), rows=None, output=None)
         choose.configure(state="disabled")
+        physical_choose.configure(state="disabled")
         progress.start(12)
         status.set("Analysing frames and generating image candidates…")
         detail.set(str(video))
@@ -104,7 +105,7 @@ def gui():
             reviewed = integrate(rows, state.pop("decisions", {}))
         except Exception as error:
             progress.stop()
-            choose.configure(state="normal")
+            choose.configure(state="normal"); physical_choose.configure(state="normal")
             messagebox.showerror("Review integration error", str(error))
             return
         state["rows"] = reviewed
@@ -152,6 +153,27 @@ def gui():
         ReviewDialog(root, state["video"], rows,
                      lambda decisions: (state.update(decisions=decisions), begin_export(profile, rows)))
 
+    def start_physical():
+        video = filedialog.askopenfilename(filetypes=[("Video", "*.mp4 *.avi *.mov *.mkv")])
+        if not video:
+            return
+        calibration = filedialog.askopenfilename(filetypes=[("Calibration JSON", "*.json")])
+        if not calibration:
+            return
+        output = Path(video).parent / (Path(video).stem + "_physical_" + str(time.time_ns()))
+        choose.configure(state="disabled")
+        physical_choose.configure(state="disabled")
+        progress.start(12)
+        status.set("Physical measurement in progress")
+        def worker():
+            try:
+                from physical_export import analyse as physical_analyse
+                physical_analyse(video, calibration, output, lambda n: events.put(("progress", f"Physical: {n} frames")))
+                events.put(("export_done", output))
+            except Exception as error:
+                events.put(("error", str(error)))
+        threading.Thread(target=worker, daemon=True).start()
+
     def poll():
         while not events.empty():
             kind, value = events.get()
@@ -161,21 +183,23 @@ def gui():
                 open_review(*value)
             elif kind == "export_done":
                 progress.stop()
-                choose.configure(state="normal")
+                choose.configure(state="normal"); physical_choose.configure(state="normal")
                 output = value
                 status.set("Processing and export completed.")
                 detail.set(str(output))
                 messagebox.showinfo("RC5.3 complete", f"Results saved to:\n{output}")
             elif kind == "error":
                 progress.stop()
-                choose.configure(state="normal")
+                choose.configure(state="normal"); physical_choose.configure(state="normal")
                 status.set("Processing stopped.")
                 messagebox.showerror("RC5.3 error", value)
         root.after(100, poll)
 
-    choose = ttk.Button(root, text="Select video and analyse", command=start_analysis)
-    choose.pack(pady=12)
-    ttk.Label(root, text="No physical zero or monotonicity is imposed. Review decisions are recorded separately.",
+    choose = ttk.Button(root, text="Legacy Mode — relative pixels", command=start_analysis)
+    choose.pack(pady=8)
+    physical_choose = ttk.Button(root, text="Physical Mode — calibrated mm", command=start_physical)
+    physical_choose.pack(pady=8)
+    ttk.Label(root, text="Legacy: relative pixels. Physical: explicit recording-specific calibration.",
               wraplength=590, justify="center").pack(pady=10)
     root.after(100, poll)
     root.mainloop()
