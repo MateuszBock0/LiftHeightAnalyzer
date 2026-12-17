@@ -24,10 +24,11 @@ def calibrate(image):
         _,x,p=max(options,key=lambda a:a[0])
         expected=p[-1]+(p[-1]-p[-2])
         sig=g[:,x-8:x+9].mean(1)
-        q,_=find_peaks(sig,prominence=40,distance=4)
-        q=q[abs(q-expected)<=6]
-        if len(q)!=1: raise ValueError("Zero tick ambiguous")
-        tracks.append((x,np.r_[p,q[0]]))
+        q,props=find_peaks(sig,prominence=40,distance=4)
+        ids=sorted(np.flatnonzero(abs(q-expected)<=6),key=lambda i:props["prominences"][i],reverse=True)
+        if not ids or (len(ids)>1 and props["prominences"][ids[0]]<2*props["prominences"][ids[1]]):
+            raise ValueError("Zero tick ambiguous")
+        tracks.append((x,np.r_[p,q[ids[0]]]))
     (xl,yl),(xr,yr)=tracks
     if np.max(abs(yl-yr))>7: raise ValueError("Ruler disagreement")
     y=yl+(yr-yl)*(center-xl)/(xr-xl)
