@@ -14,9 +14,12 @@ PROFILES = {
 def resolve_calibration(video):
     with Path(video).open("rb") as f:
         digest=hashlib.file_digest(f,"sha256").hexdigest()
-    if digest not in PROFILES:
-        raise ValueError("Calibration unavailable: new recording requires validated automatic ruler and zero detection. No measurement exported.")
-    return {"video_sha256":digest,"anchors":PROFILES[digest]}
+    from auto_calibration import calibrate
+    cap=cv2.VideoCapture(str(video))
+    try: ok,frame=cap.read()
+    finally: cap.release()
+    if not ok: raise ValueError("Cannot read calibration frame")
+    return dict(calibrate(frame),video_sha256=digest)
 
 def analyse_video(video, output, progress=lambda n:None):
     import tempfile
@@ -28,8 +31,9 @@ def analyse_video(video, output, progress=lambda n:None):
         rows=analyse(video,path,out,progress)
     (out/"calibration.json").write_text(json.dumps(cfg,indent=2),encoding="utf-8")
     qa=json.loads((out/"qa.json").read_text())
-    qa["calibration_method"]="exact_recording_sha256_reference_profile"
-    qa["automatic_new_recording_calibration"]=False
+    qa["calibration_method"]="fixture_optical_major_ticks"
+    qa["automatic_new_recording_calibration"]=True
+    qa["zero_validation"]="candidate from terminal ruler tick; FLUID LEVEL identity not independently verified"
     (out/"qa_report.json").write_text(json.dumps(qa,indent=2),encoding="utf-8")
     import matplotlib
     matplotlib.use("Agg")

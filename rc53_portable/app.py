@@ -196,7 +196,7 @@ def gui():
     # Legacy mode retained for development only.
     physical_choose = ttk.Button(root, text="Analyse video", command=start_physical)
     physical_choose.pack(pady=8)
-    ttk.Label(root, text="Automatic calibration selection for supported recordings. Unknown recordings are rejected.",
+    ttk.Label(root, text="Automatic optical calibration for the two-ruler copper fixture.",
               wraplength=590, justify="center").pack(pady=10)
     root.after(100, poll)
     root.mainloop()
