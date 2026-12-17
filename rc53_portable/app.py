@@ -72,7 +72,7 @@ def gui():
     state = {"video": None, "profile": None, "rows": None, "output": None}
 
     status = tk.StringVar(value="Select an experimental recording to begin.")
-    detail = tk.StringVar(value="Analysis → visual review → exports → QA report")
+    detail = tk.StringVar(value="Automatic measurement → exports → QA report")
     ttk.Label(root, text="LiftHeightAnalyzer RC5.3", font=("Segoe UI", 19, "bold")).pack(pady=(24, 8))
     ttk.Label(root, textvariable=status, wraplength=590, justify="center").pack(pady=8)
     ttk.Label(root, textvariable=detail, wraplength=590, justify="center").pack(pady=4)
@@ -157,9 +157,6 @@ def gui():
         video = filedialog.askopenfilename(filetypes=[("Video", "*.mp4 *.avi *.mov *.mkv")])
         if not video:
             return
-        calibration = filedialog.askopenfilename(filetypes=[("Calibration JSON", "*.json")])
-        if not calibration:
-            return
         output = Path(video).parent / (Path(video).stem + "_physical_" + str(time.time_ns()))
         choose.configure(state="disabled")
         physical_choose.configure(state="disabled")
@@ -167,8 +164,8 @@ def gui():
         status.set("Physical measurement in progress")
         def worker():
             try:
-                from physical_export import analyse as physical_analyse
-                physical_analyse(video, calibration, output, lambda n: events.put(("progress", f"Physical: {n} frames")))
+                from automatic_analysis import analyse_video
+                analyse_video(video, output, lambda n: events.put(("progress", f"Physical: {n} frames")))
                 events.put(("export_done", output))
             except Exception as error:
                 events.put(("error", str(error)))
@@ -196,10 +193,10 @@ def gui():
         root.after(100, poll)
 
     choose = ttk.Button(root, text="Legacy Mode — relative pixels", command=start_analysis)
-    choose.pack(pady=8)
-    physical_choose = ttk.Button(root, text="Physical Mode — calibrated mm", command=start_physical)
+    # Legacy mode retained for development only.
+    physical_choose = ttk.Button(root, text="Analyse video", command=start_physical)
     physical_choose.pack(pady=8)
-    ttk.Label(root, text="Legacy: relative pixels. Physical: explicit recording-specific calibration.",
+    ttk.Label(root, text="Automatic calibration selection for supported recordings. Unknown recordings are rejected.",
               wraplength=590, justify="center").pack(pady=10)
     root.after(100, poll)
     root.mainloop()
