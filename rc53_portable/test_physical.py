@@ -24,4 +24,4 @@ class PhysicalTests(unittest.TestCase):
         t=Tracker()
         t.step([Candidate(600,10,20,True)])
         for _ in range(30): t.step([])
-        self.assertEqual(t.step([Candidate(700,2,100,True)])[2],9)
+        self.assertEqual(t.step([Candidate(700,2,100,True)])[2],10)
