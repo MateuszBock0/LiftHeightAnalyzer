@@ -19,7 +19,7 @@ class Tracker:
 
     def step(self, candidates):
         lower = max(0, self.last - .75) if self.last is not None else 0
-        upper = self.last + .75 if self.last is not None else math.inf
+        upper = math.inf
         recovery = self.misses >= 10 and self.last is not None
         if recovery:
             lower = self.last

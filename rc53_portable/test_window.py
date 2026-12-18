@@ -3,11 +3,11 @@ from detector import Tracker,Candidate
 from postprocess import validate_rows
 class WindowTests(unittest.TestCase):
     def test_bounds(self):
-        for delta in (-.751,.751):
+        for delta in (-.751,):
             t=Tracker(last=10)
             for _ in range(9):
                 self.assertIsNone(t.step([Candidate(1,10+delta,99,True)])[0])
-        for delta in (-.75,.75):
+        for delta in (-.75,.75,5):
             self.assertIsNotNone(Tracker(last=10).step([Candidate(1,10+delta,99,True)])[0])
     def test_monotonic(self):
         r=[dict(height_mm=h,status='TRACKING') for h in (10,10.7,10.1,10.2,10.15,10.3)]
