@@ -21,6 +21,9 @@ class Tracker:
         lower = max(0, self.last - .75) if self.last is not None else 0
         upper = self.last + .75 if self.last is not None else math.inf
         recovery = self.misses >= 10 and self.last is not None
+        if recovery:
+            lower = self.last
+            upper = math.inf
         eligible = [c for c in candidates if math.isfinite(c.h) and math.isfinite(c.score) and lower <= c.h <= upper and (not recovery or c.optical)]
         c = max(eligible, key=lambda c: c.score, default=None)
         if c is None:
