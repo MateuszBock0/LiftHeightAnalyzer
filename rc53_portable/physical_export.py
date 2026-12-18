@@ -2,6 +2,7 @@ import csv,json,hashlib
 from pathlib import Path
 import cv2,numpy as np
 from physical_mode import PhysicalDetector
+from postprocess import validate_rows
 
 def analyse(video, calibration, output, progress=lambda n:None):
     cfg=json.loads(Path(calibration).read_text()); expected=cfg.pop('video_sha256'); hasher=hashlib.sha256()
@@ -30,5 +31,8 @@ def analyse(video, calibration, output, progress=lambda n:None):
         if writer:writer.release()
     with (out/'results.csv').open('w',newline='') as f:
         w=csv.DictWriter(f,fieldnames=list(rows[0]));w.writeheader();w.writerows(rows)
-    (out/'qa.json').write_text(json.dumps(dict(frames=len(rows),video_sha256=digest,physical_zero_y=zero,units='mm',hold=sum(r['height_mm'] is None for r in rows),validation='provisional'),indent=2))
+    rows=validate_rows(rows)
+    with (out/'results_validated.csv').open('w',newline='') as f:
+        w=csv.DictWriter(f,fieldnames=list(rows[0]));w.writeheader();w.writerows(rows)
+    (out/'qa.json').write_text(json.dumps(dict(frames=len(rows),video_sha256=digest,physical_zero_y=zero,units='mm',hold=sum(r['height_mm'] is None for r in rows),validation='provisional',postprocess_rejected=sum(r['status']=='INVALID_POST' for r in rows)),indent=2))
     return rows

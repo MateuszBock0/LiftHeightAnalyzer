@@ -18,11 +18,10 @@ class Tracker:
     count: int = 0
 
     def step(self, candidates):
-        lower = max(0, self.last - 1 - self.misses // 10) if self.last is not None else 0
+        lower = max(0, self.last - .75) if self.last is not None else 0
+        upper = self.last + .75 if self.last is not None else math.inf
         recovery = self.misses >= 10 and self.last is not None
-        if recovery and not self.armed:
-            lower = max(0, self.last - 1)
-        eligible = [c for c in candidates if math.isfinite(c.h) and math.isfinite(c.score) and c.h >= lower and (not recovery or c.optical)]
+        eligible = [c for c in candidates if math.isfinite(c.h) and math.isfinite(c.score) and lower <= c.h <= upper and (not recovery or c.optical)]
         c = max(eligible, key=lambda c: c.score, default=None)
         if c is None:
             self.misses += 1
