@@ -22,14 +22,14 @@ def resolve_calibration(video):
     if not ok: raise ValueError("Cannot read calibration frame")
     return dict(calibrate(frame),video_sha256=digest)
 
-def analyse_video(video, output, progress=lambda n:None):
+def analyse_video(video, output, progress=lambda n:None, export_progress=lambda n:None):
     import tempfile
     cfg=resolve_calibration(video)
     out=Path(output)
     with tempfile.TemporaryDirectory() as tmp:
         path=Path(tmp)/"calibration.json"
         path.write_text(json.dumps(cfg),encoding="utf-8")
-        rows=analyse(video,path,out,progress)
+        rows=analyse(video,path,out,progress,export_progress)
     (out/"calibration.json").write_text(json.dumps(cfg,indent=2),encoding="utf-8")
     qa=json.loads((out/"qa.json").read_text())
     qa["calibration_method"]="paired_major_and_terminal_minor_ticks"
