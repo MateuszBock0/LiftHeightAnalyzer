@@ -1,0 +1,58 @@
+name: Publish tested RC5.3.1 original GUI Windows pre-release
+on:
+  push:
+    branches: [release/rc53-gui-publish]
+    paths: ['.github/workflows/publish-tested-rc53-gui.yml']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: publish-rc53-gui
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/release/rc53-gui-publish'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TESTED_SHA: '8a0912b3bd75979fc710cfafbdd74874496acc13'
+      RUN_ID: '50617677218'
+      ARTIFACT_ID: '17362870837'
+      TAG: 'v2.0.0-rc.5.3.1'
+    steps:
+      - name: Verify tested build and download exact artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID" | jq -e --arg sha "$TESTED_SHA" '.status == "completed" and .conclusion == "success" and .head_sha == $sha'
+          gh api "repos/$GH_REPO/actions/runs/50617677302" | jq -e --arg sha "$TESTED_SHA" '.status == "completed" and .conclusion == "success" and .head_sha == $sha'
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID" | jq -e --arg sha "$TESTED_SHA" --argjson run "$RUN_ID" '.expired == false and .name == "LiftHeightAnalyzer_RC53_Windows_Portable" and .workflow_run.id == $run and .workflow_run.head_sha == $sha and .digest == "sha256:73392cb609da2bb6268bb7bc551cd7ba59b0ae98d10e2da0f26916b8ade6cfbb"'
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID/zip" > LiftHeightAnalyzer_v2.0_RC5.3.1_Windows.zip
+          echo "73392cb609da2bb6268bb7bc551cd7ba59b0ae98d10e2da0f26916b8ade6cfbb  LiftHeightAnalyzer_v2.0_RC5.3.1_Windows.zip" | sha256sum --check
+          unzip -tq LiftHeightAnalyzer_v2.0_RC5.3.1_Windows.zip
+      - name: Publish pre-release at the tested commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite." >&2
+            exit 1
+          fi
+          cat > notes.md <<'EOF'
+          Windows Portable RC5.3.1 — original desktop GUI restored, with the RC5.3 physical analysis engine.
+          
+          - Original 900 x 650 window, Select folder, Start analysis, Open results folder, two progress bars and live log.
+          - Automatic batch processing of experiment folders, comparisons, compatible time-base averages and ZIP results.
+          - Automatic ruler calibration, stabilisation, dynamic lower boundary and retrospective validation unchanged.
+          - Validated/raw CSV, trajectory plots, calibration overlay, QA, diagnostic and simple MP4, and ten snapshots.
+          
+          Current commit: Linux source and integration tests passed; Windows source tests, portable build, packaged logic and desktop GUI smoke tests passed. Previous RC5.3 physical engine passed four original-video source regressions (10,788 frames). Full real-video processing through the restored Windows GUI and independent scientific accuracy validation remain outstanding.
+          
+          Extract the complete ZIP and run LiftHeightAnalyzer_RC53.exe. Use the included Experiments folder or Select folder, then Start analysis. Keep the _internal folder beside the executable.
+          
+          Tested code: 8a0912b3bd75979fc710cfafbdd74874496acc13. No experimental footage is included. This is a pre-release; the earlier RC5.3 release is unchanged.
+          EOF
+          gh release create "$TAG" --target "$TESTED_SHA" --title "LiftHeightAnalyzer v2.0 RC5.3.1 — Original GUI" --prerelease --notes-file notes.md LiftHeightAnalyzer_v2.0_RC5.3.1_Windows.zip
+          gh release view "$TAG" --json isPrerelease,isDraft,assets,tagName,url | jq -e '.isPrerelease and (.isDraft | not) and (.assets | any(.name == "LiftHeightAnalyzer_v2.0_RC5.3.1_Windows.zip" and .size == 184663237))'
