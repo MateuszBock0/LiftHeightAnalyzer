@@ -33,6 +33,11 @@ class LiftHeightAnalyzerApp:
 
         self.folder_var = tk.StringVar()
 
+        # Empty directories may be omitted by ZIP/artifact packaging.
+        try:
+            DEFAULT_EXPERIMENTS_FOLDER.mkdir(exist_ok=True)
+        except OSError:
+            pass  # Read-only installs can still select a different folder.
         if DEFAULT_EXPERIMENTS_FOLDER.exists():
             self.folder_var.set(
                 str(
