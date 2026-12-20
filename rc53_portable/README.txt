@@ -4,8 +4,10 @@ Run from this directory: python app.py
 Windows portable: extract the entire ZIP and run LiftHeightAnalyzer_RC53.exe.
 
 Automatic workflow:
-1. Click Analyse video and select the original recording. No profile, manual
-   front selection, calibration JSON or additional file is needed.
+1. Put recordings in Experiments/<configuration>/ or select a parent folder.
+   Click Start analysis. MP4 files containing 'ignore' are skipped. A folder
+   containing MP4s directly also works. No profile, manual front selection,
+   calibration JSON or additional file is needed.
 2. Calibration identifies the two graduated rulers and the central copper
    wick. For this fixture, 15 major marks (75 to 5 mm) and five terminal
    positions (4 to 0 mm) establish a piecewise-linear physical scale.
@@ -25,7 +27,8 @@ Automatic workflow:
    physically false; it is excluded by the agreed monotonic analysis rule.
    No interpolation, clamping, smoothing or synthetic values are used.
 
-Outputs beside the source video in a timestamped *_physical_* directory:
+Outputs under the selected folder in a timestamped _analysis_v2_* directory,
+with per-experiment and per-recording folders plus a ZIP archive:
 - calibration.json: paired measured ruler anchors, ROI, source SHA-256.
 - calibration_overlay.png: detected ruler marks and physical zero.
 - results.csv: raw frame-level optical decisions and candidates.
@@ -34,6 +37,9 @@ Outputs beside the source video in a timestamped *_physical_* directory:
 - trajectory.png: nondecreasing observed heights in mm; gaps preserved.
 - diagnostic.mp4: final per-frame decisions, including green accepted
   front, red excluded raw front, cyan zero and orange lower boundary.
+- simple.mp4: accepted front only; ten diagnostic PNG snapshots.
+- Per-experiment comparison and average CSV/plots (matching time bases only),
+  overall folder averages, summary.json and ZIP archive.
 - qa.json / qa_report.json: counts, missing intervals and provenance.
 
 Limits:
@@ -56,5 +62,5 @@ Windows portable CI:
 The CI workflow installs Windows x64 FFmpeg/FFprobe, builds the PyInstaller
 directory and runs the packaged --self-test. Distribute the complete
 dist/LiftHeightAnalyzer_RC53 directory, not the EXE alone. The smoke test
-checks imports and both legacy and physical logic; it does not substitute
+checks imports and both legacy and physical logic; the GUI smoke tests the original window and progress controls; it does not substitute
 for a full experimental recording run on the Windows executable.
