@@ -59,149 +59,8 @@ def write_qa_report(video, profile, rows, out):
 
 
 def gui():
-    import tkinter as tk
-    from tkinter import ttk, filedialog, messagebox
-    import os
-    from integrated_review import integrate
-    from review_gui import ReviewDialog
-
-    root = tk.Tk()
-    root.title("LiftHeightAnalyzer RC5.3")
-    root.geometry("650x440")
-    events = queue.Queue()
-    state = {"video": None, "profile": None, "rows": None, "output": None}
-
-    status = tk.StringVar(value="Select an experimental recording to begin.")
-    detail = tk.StringVar(value="Automatic measurement → exports → QA report")
-    ttk.Label(root, text="LiftHeightAnalyzer RC5.3", font=("Segoe UI", 19, "bold")).pack(pady=(24, 8))
-    ttk.Label(root, textvariable=status, wraplength=590, justify="center").pack(pady=8)
-    ttk.Label(root, textvariable=detail, wraplength=590, justify="center").pack(pady=4)
-    progress = ttk.Progressbar(root, mode="indeterminate", length=520)
-    progress.pack(pady=14)
-
-    def start_analysis():
-        video = filedialog.askopenfilename(filetypes=[("Video recordings", "*.mp4 *.avi *.mov *.mkv"), ("All files", "*.*")])
-        if not video:
-            return
-        state.update(video=Path(video), rows=None, output=None)
-        choose.configure(state="disabled")
-        physical_choose.configure(state="disabled")
-        progress.start(12)
-        status.set("Analysing frames and generating image candidates…")
-        detail.set(str(video))
-
-        def worker():
-            try:
-                from GeometryAuto import identify
-                profile = identify(video, CONFIG)
-                rows = analyse(video, profile, lambda n: events.put(("progress", f"Analysed {n} frames")))
-                events.put(("analysis_done", (profile, rows)))
-            except Exception as error:
-                events.put(("error", str(error)))
-        threading.Thread(target=worker, daemon=True).start()
-
-    def begin_export(profile, rows):
-        try:
-            reviewed = integrate(rows, state.pop("decisions", {}))
-        except Exception as error:
-            progress.stop()
-            choose.configure(state="normal"); physical_choose.configure(state="normal")
-            messagebox.showerror("Review integration error", str(error))
-            return
-        state["rows"] = reviewed
-        video = state["video"]
-        output = video.parent / (video.stem + "_RC53_" + str(time.time_ns()))
-        state["output"] = output
-        status.set("Exporting CSV, annotated videos and QA report…")
-        detail.set("HOLD frames remain explicitly unresolved.")
-        progress.start(12)
-
-        def worker():
-            try:
-                complete = export_segmented(video, reviewed, output,
-                    lambda n: events.put(("progress", f"Exported {n} frames")))
-                if not complete:
-                    raise RuntimeError("Segment export did not complete.")
-                write_qa_report(video, profile, reviewed, output)
-                fps_cap = cv2.VideoCapture(str(video))
-                fps = fps_cap.get(cv2.CAP_PROP_FPS)
-                fps_cap.release()
-                import matplotlib
-                matplotlib.use("Agg")
-                from matplotlib import pyplot as plt
-                fig, ax = plt.subplots(figsize=(10, 5))
-                ax.plot([r["frame"] / fps for r in reviewed],
-                        [float("nan") if r["relative_px"] is None else r["relative_px"] for r in reviewed])
-                ax.set(xlabel="Time [s]", ylabel="Relative displacement [px at 540 × 960]",
-                       title="Capillary front displacement — physical zero unverified")
-                ax.grid(True, alpha=.3)
-                fig.tight_layout()
-                fig.savefig(output / "trajectory.png", dpi=180)
-                plt.close(fig)
-                events.put(("export_done", output))
-            except Exception as error:
-                events.put(("error", str(error)))
-
-        threading.Thread(target=worker, daemon=True).start()
-
-    def open_review(profile, rows):
-        progress.stop()
-        state["profile"] = profile
-        state["rows"] = rows
-        status.set(f"Analysis complete: {len(rows)} frames. Visual review is required.")
-        detail.set(f"Detected geometry: {profile} (provisional image-signature match)")
-        ReviewDialog(root, state["video"], rows,
-                     lambda decisions: (state.update(decisions=decisions), begin_export(profile, rows)))
-
-    def start_physical():
-        video = filedialog.askopenfilename(filetypes=[("Video", "*.mp4 *.avi *.mov *.mkv")])
-        if not video:
-            return
-        output = Path(video).parent / (Path(video).stem + "_physical_" + str(time.time_ns()))
-        choose.configure(state="disabled")
-        physical_choose.configure(state="disabled")
-        progress.start(12)
-        status.set("Physical measurement in progress")
-        def worker():
-            try:
-                from automatic_analysis import analyse_video
-                rows=analyse_video(video, output, lambda n: events.put(("progress", f"Physical: {n} frames")))
-                if not any(r["height_mm"] is not None for r in rows):
-                    raise RuntimeError(f"No valid measurements. Diagnostic files saved to: {output}")
-                events.put(("export_done", output))
-            except Exception as error:
-                events.put(("error", str(error)))
-        threading.Thread(target=worker, daemon=True).start()
-
-    def poll():
-        while not events.empty():
-            kind, value = events.get()
-            if kind == "progress":
-                status.set(value)
-            elif kind == "analysis_done":
-                open_review(*value)
-            elif kind == "export_done":
-                progress.stop()
-                choose.configure(state="normal"); physical_choose.configure(state="normal")
-                output = value
-                status.set("Processing and export completed.")
-                detail.set(str(output))
-                messagebox.showinfo("RC5.3 complete", f"Results saved to:\n{output}")
-            elif kind == "error":
-                progress.stop()
-                choose.configure(state="normal"); physical_choose.configure(state="normal")
-                status.set("Processing stopped.")
-                messagebox.showerror("RC5.3 error", value)
-        root.after(100, poll)
-
-    choose = ttk.Button(root, text="Legacy Mode — relative pixels", command=start_analysis)
-    # Legacy mode retained for development only.
-    physical_choose = ttk.Button(root, text="Analyse video", command=start_physical)
-    physical_choose.pack(pady=8)
-    ttk.Label(root, text="Automatic optical calibration for the two-ruler copper fixture.",
-              wraplength=590, justify="center").pack(pady=10)
-    root.after(100, poll)
-    root.mainloop()
+    from legacy_gui import gui as run_gui
+    run_gui()
 
 
 def self_test():
@@ -245,6 +104,9 @@ def self_test():
 if __name__ == "__main__":
     if "--self-test" in sys.argv:
         self_test()
+    elif "--gui-self-test" in sys.argv:
+        from legacy_gui import gui_self_test
+        gui_self_test()
     else:
         gui()
 
