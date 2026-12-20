@@ -1,24 +1,60 @@
+LiftHeightAnalyzer RC5.3 — automatic physical measurement
+
 Run from this directory: python app.py
+Windows portable: extract the entire ZIP and run LiftHeightAnalyzer_RC53.exe.
 
-Workflow:
-1. Select an MP4/AVI/MOV/MKV recording.
-2. The application identifies one of the three supported development geometries from the first frame. This is a provisional image-signature match, not a universal geometry classifier.
-3. The common relative-front detector processes the video and retains image-derived candidate positions.
-4. A visual-review window opens for HOLD frames and temporal jump flags. Inspect the original frame and orange candidate lines. Select a candidate only when it visibly corresponds to the liquid front; otherwise choose Keep HOLD. Frame 0 cannot be assigned a physical zero.
-5. The application exports results beside the source video into a timestamped *_RC53_* directory.
+Automatic workflow:
+1. Click Analyse video and select the original recording. No profile, manual
+   front selection, calibration JSON or additional file is needed.
+2. Calibration identifies the two graduated rulers and the central copper
+   wick. For this fixture, 15 major marks (75 to 5 mm) and five terminal
+   positions (4 to 0 mm) establish a piecewise-linear physical scale.
+   The 0 mm mark corresponds to FLUID LEVEL on the specified fixture.
+   This fixture identity is assumed; the label is not read by OCR.
+3. Independent ruler patches estimate per-frame translation; uncertain
+   geometry is reported as GEOMETRY_HOLD. Optical edge candidates use
+   per-frame dry/wet contrast, local illumination and cross-strip agreement.
+4. The detector never accepts positions below physical zero. The dynamic
+   lower boundary is last accepted height minus 0.75 mm, or the last
+   height in recovery. There is no upper search lock relative to that height.
+   Abrupt rises above 1.5 mm require three coherent optical observations
+   before moving the boundary; a missing measurement stays missing.
+5. The retrospective pass rejects isolated excursions and retains a
+   longest nondecreasing subsequence of actual observed heights, preferring
+   earlier observations on ties. A rejected observation is not necessarily
+   physically false; it is excluded by the agreed monotonic analysis rule.
+   No interpolation, clamping, smoothing or synthetic values are used.
 
-Exports:
-- results.csv: frame-level original and reviewed values, status, candidate list, and relative pixel displacement.
-- annotated.mp4 and simple.mp4: segmented diagnostic videos.
-- trajectory.png: relative displacement in pixels; gaps are retained for HOLD.
-- qa_report.json: source SHA-256, provisional profile, frame/status counts, reference availability, and limitations.
+Outputs beside the source video in a timestamped *_physical_* directory:
+- calibration.json: paired measured ruler anchors, ROI, source SHA-256.
+- calibration_overlay.png: detected ruler marks and physical zero.
+- results.csv: raw frame-level optical decisions and candidates.
+- results_validated.csv: final accepted or missing heights, original values
+  and coordinates, status, rejection reasons and motion estimates.
+- trajectory.png: nondecreasing observed heights in mm; gaps preserved.
+- diagnostic.mp4: final per-frame decisions, including green accepted
+  front, red excluded raw front, cyan zero and orange lower boundary.
+- qa.json / qa_report.json: counts, missing intervals and provenance.
 
-Measurement constraints:
-- Frame 60 is the relative reference when it has a valid reviewed candidate. If not, relative displacement is unavailable rather than inferred.
-- No physical zero, millimetre scale, or monotonicity is imposed.
-- Candidate acceptance is a visual review decision, not independent scientific validation.
-- A low HOLD rate is not evidence of measurement accuracy.
-- Supported geometry signatures are currently limited to Top1mI, Top20sII and Vert1mIV.
+Limits:
+- Supported geometry is the two-ruler copper wick fixture with 1 mm marks.
+  Other geometries must not be assumed calibrated.
+- Very close to zero the detector leaves HOLD if there is insufficient
+  above-zero wet-side evidence; the first dry frame is never forced to 0.
+- Software validation and high detection coverage do not establish physical
+  measurement accuracy. Review diagnostic frames for experimental QA.
+- Legacy relative-pixel review is retained in source for development only.
 
-Windows portable build:
-The CI workflow installs Windows x64 FFmpeg/FFprobe, builds the PyInstaller directory and runs a packaged --self-test. Distribute the complete dist/LiftHeightAnalyzer_RC53 directory, not the EXE alone. The smoke test checks imports, calibration primitives and Tk initialisation; it does not replace a full GUI run with the three experimental recordings.
+Reproducible regression (original videos remain private):
+  python -m unittest discover -v
+  python regression_video.py input.mp4 new_output_directory
+  python regression_video.py input.mp4 existing_output_directory --verify-only
+The regression checks source identity, frame and diagnostic counts, raw
+candidate provenance, lower-bound compliance, and no fabricated output.
+
+Windows portable CI:
+The CI workflow installs Windows x64 FFmpeg/FFprobe, builds the PyInstaller
+directory and runs the packaged --self-test. Distribute the complete
+dist/LiftHeightAnalyzer_RC53 directory, not the EXE alone. The smoke test
+checks imports and both legacy and physical logic; it does not substitute
+for a full experimental recording run on the Windows executable.

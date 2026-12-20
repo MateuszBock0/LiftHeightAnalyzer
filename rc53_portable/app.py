@@ -165,7 +165,9 @@ def gui():
         def worker():
             try:
                 from automatic_analysis import analyse_video
-                analyse_video(video, output, lambda n: events.put(("progress", f"Physical: {n} frames")))
+                rows=analyse_video(video, output, lambda n: events.put(("progress", f"Physical: {n} frames")))
+                if not any(r["height_mm"] is not None for r in rows):
+                    raise RuntimeError(f"No valid measurements. Diagnostic files saved to: {output}")
                 events.put(("export_done", output))
             except Exception as error:
                 events.put(("error", str(error)))
@@ -221,6 +223,22 @@ def self_test():
         pass
     else:
         raise AssertionError("Non-candidate decision was accepted")
+    # Exercise physical-path imports and the actual optical candidate math
+    # inside the packaged application (algorithm fixture, not measurement data).
+    import numpy as np
+    from automatic_analysis import resolve_calibration
+    from auto_calibration import calibrate
+    from physical_mode import PhysicalDetector
+    from ruler_stabilization import RulerStabilizer
+    from postprocess import validate_rows
+    d=PhysicalDetector([(200,70),(900,0)],search=(210,901),background=(40,100))
+    base=np.full((960,4),120.)
+    assert not d.candidates(base)
+    wet=base.copy()
+    wet[770:900]-=10
+    assert any(abs(c.y-770)<=3 and c.optical for c in d.candidates(wet))
+    checked=validate_rows([{"height_mm":1.0,"status":"TRACKING"},{"height_mm":0.5,"status":"TRACKING"}])
+    assert checked[1]["height_mm"] is None
     print("RC53_SELF_TEST_PASS")
 
 
@@ -229,3 +247,4 @@ if __name__ == "__main__":
         self_test()
     else:
         gui()
+
