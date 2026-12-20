@@ -1,5 +1,17 @@
 # Lift Height Analyzer
 
+## RC5.3 Windows portable (pre-release)
+
+Download the Windows portable ZIP from [Releases](https://github.com/MateuszBock0/LiftHeightAnalyzer/releases). Extract the entire archive and run `LiftHeightAnalyzer_RC53.exe` with its `_internal` folder beside it. Click **Analyse video** and choose the original recording. No Python installation is required.
+
+RC5.3 automatically calibrates the specified two-ruler copper wick fixture, estimates ruler-relative translation, tracks the physical front and exports original observations, a nondecreasing retained subsequence, plots, diagnostic video and QA. Missing measurements are not filled. See [RC5.3 user and regression documentation](rc53_portable/README.txt).
+
+Build #33 passed the packaged Windows self-test; four original recordings (10,788 frames) passed source-level analysis and diagnostic decoding. Full Windows GUI video regression and independent scientific accuracy validation remain outstanding.
+
+## Legacy application instructions (RC5.2 and earlier)
+
+The following instructions concern earlier versions, not the RC5.3 single-video interface.
+
 Lift Height Analyzer is a portable Windows application for automatic analysis of capillary-rise experiment videos.
 
 You do **not** need to install Python, pip, OpenCV, NumPy, Matplotlib, VS Code, or any other development software.
