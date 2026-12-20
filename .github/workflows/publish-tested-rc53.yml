@@ -1,0 +1,57 @@
+name: Publish tested RC5.3 Windows pre-release
+on:
+  push:
+    branches: [release/rc53-publish]
+    paths: ['.github/workflows/publish-tested-rc53.yml']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: publish-rc53
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/release/rc53-publish'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TESTED_SHA: '7c9cf02a079ac27f0e23a82e83b8c374da98a9d9'
+      RUN_ID: '50612082119'
+      ARTIFACT_ID: '17360835708'
+      TAG: 'v2.0.0-rc.5.3'
+    steps:
+      - name: Verify tested build and download exact artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID" | jq -e --arg sha "$TESTED_SHA" '.status == "completed" and .conclusion == "success" and .head_sha == $sha'
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID" | jq -e --arg sha "$TESTED_SHA" --argjson run "$RUN_ID" '.expired == false and .name == "LiftHeightAnalyzer_RC53_Windows_Portable" and .workflow_run.id == $run and .workflow_run.head_sha == $sha and .digest == "sha256:c880245a7be6422259761a4f832222bbf493f0fccc54a0bdc86c0433591ed6e2"'
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID/zip" > LiftHeightAnalyzer_v2.0_RC5.3_Windows.zip
+          echo "c880245a7be6422259761a4f832222bbf493f0fccc54a0bdc86c0433591ed6e2  LiftHeightAnalyzer_v2.0_RC5.3_Windows.zip" | sha256sum --check
+          unzip -tq LiftHeightAnalyzer_v2.0_RC5.3_Windows.zip
+      - name: Publish pre-release at the tested commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite." >&2
+            exit 1
+          fi
+          cat > notes.md <<'EOF'
+          Windows Portable RC5.3, built and smoke-tested in GitHub Actions build #33.
+          
+          - Automatic two-ruler calibration and stabilisation relative to the rulers.
+          - Physical zero and lower-bound tracking; optical confirmation of abrupt rises.
+          - Retrospective exclusion of nonmonotonic observations without interpolation.
+          - CSV, trajectory plots, QA reports and diagnostic MP4.
+          
+          Source regression: 25/25 unit tests and 4/4 original-video end-to-end runs (10,788 frames) passed. Windows packaging and packaged self-test passed. Full GUI operation on physical Windows hardware and independent scientific accuracy validation remain outstanding. This is a pre-release, not a scientifically validated final release.
+          
+          Extract the complete ZIP and run LiftHeightAnalyzer_RC53.exe. Use Analyse video to select the original recording. Keep the _internal folder beside the executable.
+          
+          Tested code: 7c9cf02a079ac27f0e23a82e83b8c374da98a9d9. No experimental footage is included.
+          EOF
+          gh release create "$TAG" --target "$TESTED_SHA" --title "LiftHeightAnalyzer v2.0 RC5.3" --prerelease --notes-file notes.md LiftHeightAnalyzer_v2.0_RC5.3_Windows.zip
+          gh release view "$TAG" --json isPrerelease,isDraft,assets,tagName,url | jq -e '.isPrerelease and (.isDraft | not) and (.assets | any(.name == "LiftHeightAnalyzer_v2.0_RC5.3_Windows.zip" and .size == 184655482))'
