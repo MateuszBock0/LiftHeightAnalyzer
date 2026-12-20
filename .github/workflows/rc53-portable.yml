@@ -47,6 +47,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'FFmpeg failed' }
           & "$root/_internal/tools/ffprobe.exe" -version
           if ($LASTEXITCODE) { throw 'FFprobe failed' }
+          New-Item -ItemType Directory -Force "$root/Experiments"
           Copy-Item tools/*LICENSE* "$root/" -ErrorAction SilentlyContinue
       - name: Run packaged application smoke test
         shell: pwsh
@@ -54,6 +55,13 @@ jobs:
           $exe = Resolve-Path 'dist/LiftHeightAnalyzer_RC53/LiftHeightAnalyzer_RC53.exe'
           $p = Start-Process -FilePath $exe -ArgumentList '--self-test' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Packaged application smoke test failed: $($p.ExitCode)" }
+      - name: Run packaged desktop GUI smoke test
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path 'dist/LiftHeightAnalyzer_RC53/LiftHeightAnalyzer_RC53.exe'
+          $p = Start-Process -FilePath $exe -ArgumentList '--gui-self-test' -PassThru
+          if (!$p.WaitForExit(60000)) { $p.Kill(); throw 'Desktop GUI smoke timed out' }
+          if ($p.ExitCode -ne 0) { throw "Desktop GUI smoke failed: $($p.ExitCode)" }
       - uses: actions/upload-artifact@v4
         with:
           name: LiftHeightAnalyzer_RC53_Windows_Portable
