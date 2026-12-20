@@ -12,18 +12,31 @@ def _write_csv(path,rows):
         w.writeheader();w.writerows(rows)
 
 
-def _diagnostic(video,out,d,rows,fps):
+def _diagnostic(video,out,d,rows,fps,progress=lambda n:None):
     cap=cv2.VideoCapture(str(video))
     writer=None
+    simple=None
     try:
         writer=cv2.VideoWriter(str(out/'diagnostic.mp4'),cv2.VideoWriter_fourcc(*'mp4v'),fps,(540,960))
         if not writer.isOpened():
             raise RuntimeError('Cannot open diagnostic writer')
+        simple=cv2.VideoWriter(str(out/'simple.mp4'),cv2.VideoWriter_fourcc(*'mp4v'),fps,(540,960))
+        if not simple.isOpened():
+            raise RuntimeError('Cannot open simple writer')
+        snapshots={}
+        for k,index in enumerate(np.linspace(0,len(rows)-1,10,dtype=int),1):
+            snapshots.setdefault(int(index),[]).append(k)
+        snapshot_dir=out/'snapshots'
+        snapshot_dir.mkdir()
         for r in rows:
             ok,img=cap.read()
             if not ok:
                 raise RuntimeError('Incomplete diagnostic decode')
             view=cv2.resize(img,(540,960))
+            clean=view.copy()
+            if r['height_mm'] is not None and r['image_y'] is not None:
+                cv2.line(clean,(0,int(r['image_y'])),(539,int(r['image_y'])),(0,255,0),2)
+            simple.write(clean)
             if r['dy'] is not None:
                 dy=r['dy']; dx=r.get('dx',0)
                 zero=int(round(np.interp(0,d.a[::-1,1],d.a[::-1,0])))+dy
@@ -41,15 +54,22 @@ def _diagnostic(video,out,d,rows,fps):
             cv2.putText(view,f"Frame {r['frame']} | {r['time_s']:.3f} s | {r['status']}",(8,19),cv2.FONT_HERSHEY_SIMPLEX,.46,(255,255,255),1)
             cv2.putText(view,label,(8,41),cv2.FONT_HERSHEY_SIMPLEX,.56,(0,255,0) if r['height_mm'] is not None else (0,165,255),1)
             writer.write(view)
+            for k in snapshots.get(r['frame'],[]):
+                if not cv2.imwrite(str(snapshot_dir/f'snapshot_{k:02d}.png'),view):
+                    raise RuntimeError('Cannot save diagnostic snapshot')
+            if (r["frame"]+1)%30==0 or r["frame"]+1==len(rows):
+                progress(r["frame"]+1)
         if cap.read()[0]:
             raise RuntimeError('Diagnostic frame count differs from analysis')
     finally:
         cap.release()
         if writer is not None:
             writer.release()
+        if simple is not None:
+            simple.release()
 
 
-def analyse(video, calibration, output, progress=lambda n:None):
+def analyse(video, calibration, output, progress=lambda n:None, export_progress=lambda n:None):
     cfg=json.loads(Path(calibration).read_text()); expected=cfg.pop('video_sha256')
     with Path(video).open('rb') as stream:
         digest=hashlib.file_digest(stream,'sha256').hexdigest()
@@ -74,7 +94,7 @@ def analyse(video, calibration, output, progress=lambda n:None):
     _write_csv(out/'results.csv',raw)
     rows=validate_rows(raw)
     _write_csv(out/'results_validated.csv',rows)
-    _diagnostic(video,out,d,rows,fps)
+    _diagnostic(video,out,d,rows,fps,export_progress)
     valid=[r for r in rows if r['height_mm'] is not None]
     gap=0; longest=0
     for r in rows:
