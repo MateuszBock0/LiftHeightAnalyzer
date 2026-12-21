@@ -75,6 +75,14 @@ class BatchTest(unittest.TestCase):
             summary=json.loads((out/"summary.json").read_text())
             self.assertEqual(summary["aggregations"][0]["status"],"HOLD_FAILED_RECORDINGS")
             self.assertFalse(any(out.rglob("*_average.csv")))
+            with zipfile.ZipFile(out.parent/summary["failure_archive"]) as z:
+                self.assertIsNone(z.testzip())
+                self.assertIn("summary.json",z.namelist())
+                self.assertIn("_root_recordings/bad/failure_diagnostics/error.json",z.namelist())
+                self.assertFalse(any("/ok/" in name for name in z.namelist()))
+                report=json.loads(z.read("_root_recordings/bad/failure_diagnostics/error.json"))
+                self.assertEqual(report["error"],"fixture failure")
+                self.assertFalse(report["measurement_valid"])
 
     def test_nested_user_tree_discovers_all_17(self):
         names={"batchII":1,"batchIII/1m":4,"batchIII/20s":4,
