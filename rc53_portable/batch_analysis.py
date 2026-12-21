@@ -4,6 +4,7 @@ import os
 import json
 import time
 import zipfile
+import traceback
 from pathlib import Path
 import cv2
 import numpy as np
@@ -137,7 +138,25 @@ def run_batch_analysis(root,log_callback=None,progress_callback=None):
                         f"longest missing interval {quality['longest_missing_seconds']:.2f} s")
             except Exception as error:
                 report.update(status="ERROR",error=str(error))
+                original_traceback=traceback.format_exc()
                 log(f"{video.name}: ERROR — {error}")
+                try:
+                    path=work/"failure_diagnostics"/"error.json"
+                    if path.is_file():
+                        evidence=json.loads(path.read_text(encoding="utf-8"))
+                    else:
+                        from failure_diagnostics import save_failure_diagnostics
+                        evidence=save_failure_diagnostics(video,work,error,"analysis_or_export",
+                                                         traceback_text=original_traceback)
+                    report["failure_stage"]=evidence["stage"]
+                    report["diagnostics"]=path.relative_to(out).as_posix()
+                    tracks=evidence.get("calibration_trace",{}).get("tracks",{})
+                    reasons={side:t["reason"] for side,t in tracks.items() if "reason" in t}
+                    report["failure_reasons"]=reasons
+                    log(f"  Stage: {evidence['stage']}; "+("; ".join(f"{side}: {reason}" for side,reason in reasons.items()) or "see error.json"))
+                except Exception as diagnostic_error:
+                    report["diagnostics_error"]=str(diagnostic_error)
+                    log(f"  Could not save failure diagnostics: {diagnostic_error}")
             reports.append(report)
             update(100, report["status"],"video_done" if report["status"]=="COMPLETE_UNVALIDATED" else "video_failed")
         aggregation=dict(folder=group_name,expected_runs=len(files),successful_runs=len(runs))
@@ -170,7 +189,16 @@ def run_batch_analysis(root,log_callback=None,progress_callback=None):
     if averages:
         plot(out/"all_folder_averages.png",averages)
     failed=sum(r["status"]!="COMPLETE_UNVALIDATED" for r in reports)
-    (out/"summary.json").write_text(json.dumps(dict(version="2.0 RC5.3.5",validation="provisional",failed=failed,qa_review=sum(bool(r.get("qa_flags")) for r in reports if r["status"]!="ERROR"),discovered_recordings=total,videos=reports,aggregations=aggregations,average_policy="complete_case_fixed_cohort",plot_max_points=80),indent=2),encoding="utf-8")
+    failure_archive=out.with_name(out.name+"_failures.zip") if failed else None
+    (out/"summary.json").write_text(json.dumps(dict(version="2.0 RC5.3.6",failure_archive=failure_archive.name if failure_archive else None,validation="provisional",failed=failed,qa_review=sum(bool(r.get("qa_flags")) for r in reports if r["status"]!="ERROR"),discovered_recordings=total,videos=reports,aggregations=aggregations,average_policy="complete_case_fixed_cohort",plot_max_points=80),indent=2),encoding="utf-8")
+    if failure_archive:
+        with zipfile.ZipFile(failure_archive,"w",zipfile.ZIP_DEFLATED) as z:
+            z.write(out/"summary.json","summary.json")
+            for r in reports:
+                if r["status"]=="ERROR":
+                    for p in sorted((out/r["output"]/"failure_diagnostics").rglob("*")):
+                        if p.is_file(): z.write(p,p.relative_to(out))
+        log(f"Failure diagnostics ZIP: {failure_archive}")
     archive=out.with_suffix(".zip")
     members=sorted(p for p in out.rglob("*") if p.is_file())
     with zipfile.ZipFile(archive,"w",zipfile.ZIP_DEFLATED) as z:
