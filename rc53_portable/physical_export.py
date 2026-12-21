@@ -35,20 +35,20 @@ def _diagnostic(video,out,d,rows,fps,progress=lambda n:None):
             view=cv2.resize(img,(540,960))
             clean=view.copy()
             if r['height_mm'] is not None and r['image_y'] is not None:
-                cv2.line(clean,(0,int(r['image_y'])),(539,int(r['image_y'])),(0,255,0),2)
+                cv2.line(clean,*d.height_guide(r['height_mm'],r['aligned_y'],r['dx'],r['dy']),(0,255,0),2)
             simple.write(clean)
             if r['dy'] is not None:
                 dy=r['dy']; dx=r.get('dx',0)
                 zero=int(round(np.interp(0,d.a[::-1,1],d.a[::-1,0])))+dy
                 boundary=int(round(np.interp(r['boundary_mm'],d.a[::-1,1],d.a[::-1,0])))+dy
-                cv2.line(view,(0,zero),(539,zero),(255,255,0),1)
-                cv2.line(view,(0,boundary),(539,boundary),(0,165,255),1)
-                for x in d.roi:
-                    cv2.line(view,(x+dx,0),(x+dx,zero),(180,180,180),1)
+                cv2.line(view,*d.height_guide(0,zero-dy,dx,dy),(255,255,0),1)
+                cv2.line(view,*d.height_guide(r['boundary_mm'],boundary-dy,dx,dy),(0,165,255),1)
+                for p0,p1 in d.roi_edges(0,min(959,zero-dy),dx,dy):
+                    cv2.line(view,p0,p1,(180,180,180),1)
                 if r['image_y'] is not None:
-                    cv2.line(view,(0,int(r['image_y'])),(539,int(r['image_y'])),(0,255,0),2)
+                    cv2.line(view,*d.height_guide(r['height_mm'],r['aligned_y'],dx,dy),(0,255,0),2)
                 elif r['status']=='INVALID_POST' and r['raw_image_y'] is not None:
-                    cv2.line(view,(0,int(r['raw_image_y'])),(539,int(r['raw_image_y'])),(0,0,255),2)
+                    cv2.line(view,*d.height_guide(r['raw_height_mm'],r['raw_image_y']-dy,dx,dy),(0,0,255),2)
             label=f"{r['height_mm']:.2f} mm" if r['height_mm'] is not None else "NO MEASUREMENT"
             cv2.rectangle(view,(0,0),(540,52),(0,0,0),-1)
             cv2.putText(view,f"Frame {r['frame']} | {r['time_s']:.3f} s | {r['status']}",(8,19),cv2.FONT_HERSHEY_SIMPLEX,.46,(255,255,255),1)
@@ -101,7 +101,7 @@ def analyse(video, calibration, output, progress=lambda n:None, export_progress=
         gap=gap+1 if r['height_mm'] is None else 0
         longest=max(longest,gap)
     qa=dict(frames=len(rows),fps=fps,video_sha256=digest,physical_zero_y=float(d.a[d.a[:,1]==0,0][0]),
-            units='mm',raw_measured=sum(r['height_mm'] is not None for r in raw),
+            units='mm',roi_axis=d.roi_axis,roi_mode='inclined' if d.roi_axis else 'fixed_fallback_or_near_vertical',raw_measured=sum(r['height_mm'] is not None for r in raw),
             valid_measured=len(valid),hold=len(rows)-len(valid),
             postprocess_rejected=sum(r['status']=='INVALID_POST' for r in rows),
             geometry_hold=sum(r['status']=='GEOMETRY_HOLD' for r in rows),
@@ -115,3 +115,4 @@ def analyse(video, calibration, output, progress=lambda n:None, export_progress=
             synthesized_measurements=0)
     (out/'qa.json').write_text(json.dumps(qa,indent=2),encoding='utf-8')
     return rows
+
