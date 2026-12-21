@@ -7,6 +7,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 from automatic_analysis import analyse_video
+from plot_style import plot_curves as plot
 
 
 def videos(folder):
@@ -29,7 +30,11 @@ def experiment_groups(root):
 
 
 def average_runs(runs):
-    """Align only matching time bases. Missing heights do not contribute."""
+    """Complete-case average of a fixed cohort on the common time base.
+
+    Partial observations remain counted, but mean/std are missing unless every
+    run has a finite value at that time. No temporal interpolation.
+    """
     length=min(len(t) for _,t,_ in runs)
     times=runs[0][1][:length]
     if not all(np.allclose(t[:length],times,rtol=0,atol=1e-6) for _,t,_ in runs):
@@ -39,27 +44,10 @@ def average_runs(runs):
     count=valid.sum(axis=0)
     mean=np.full(length,np.nan)
     std=np.full(length,np.nan)
-    keep=count>0
-    mean[keep]=np.nansum(data[:,keep],axis=0)/count[keep]
-    std[keep]=np.sqrt(np.nansum((data[:,keep]-mean[keep])**2,axis=0)/count[keep])
+    keep=count==len(runs)
+    mean[keep]=np.mean(data[:,keep],axis=0)
+    std[keep]=np.std(data[:,keep],axis=0)
     return times,mean,std,count
-
-
-def plot(path,curves):
-    import matplotlib
-    matplotlib.use("Agg")
-    from matplotlib import pyplot as plt
-    fig,ax=plt.subplots(figsize=(10,6))
-    try:
-        for name,t,h in curves:
-            ax.plot(t,h,label=name)
-        ax.set(xlabel="Time [s]",ylabel="Capillary rise [mm]")
-        ax.grid(True,alpha=.3)
-        ax.legend()
-        fig.tight_layout()
-        fig.savefig(path,dpi=180)
-    finally:
-        plt.close(fig)
 
 
 def run_batch_analysis(root,log_callback=None,progress_callback=None):
@@ -72,7 +60,7 @@ def run_batch_analysis(root,log_callback=None,progress_callback=None):
         raise ValueError("No eligible MP4 recordings found in this folder or its experiment subfolders.")
     out=root/f"_analysis_v2_{time.time_ns()}"
     out.mkdir()
-    reports=[]; averages=[]; index=0
+    reports=[]; averages=[]; aggregations=[]; index=0
     for folder,files in groups:
         dest=out/"_root_recordings" if folder==root else out/folder.name
         dest.mkdir(exist_ok=True)
@@ -106,24 +94,37 @@ def run_batch_analysis(root,log_callback=None,progress_callback=None):
                 log(f"{video.name}: ERROR — {error}")
             reports.append(report)
             update(100, report["status"],"video_done" if report["status"]=="COMPLETE_UNVALIDATED" else "video_failed")
+        aggregation=dict(folder=folder.name,expected_runs=len(files),successful_runs=len(runs))
         if runs:
             plot(dest/(folder.name+"_comparison.png"),runs)
+        if len(runs)!=len(files):
+            aggregation["status"]="HOLD_FAILED_RECORDINGS"
+            log(f"{folder.name}: aggregation HOLD — one or more recordings failed")
+        else:
             avg=average_runs(runs)
             if avg is None:
+                aggregation["status"]="HOLD_INCOMPATIBLE_TIMEBASE"
                 log(f"{folder.name}: aggregation HOLD — mismatched time bases")
             else:
                 t,m,s,c=avg
+                complete=np.isfinite(m)
+                aggregation.update(status="COMPLETE_CASE" if complete.any() else "HOLD_NO_COMMON_OBSERVATIONS",
+                                   common_frames=len(t),complete_frames=int(complete.sum()))
                 with (dest/(folder.name+"_average.csv")).open("w",newline="",encoding="utf-8") as f:
                     writer=csv.writer(f)
                     writer.writerow(["time_s","mean_final_actual_height_mm","std_final_actual_height_mm","number_of_actual_measurements","number_of_videos_total"])
                     for i in range(len(t)):
-                        writer.writerow([t[i],m[i] if c[i] else "",s[i] if c[i] else "",c[i],len(runs)])
-                plot(dest/(folder.name+"_average.png"),[(folder.name,t,m)])
-                averages.append((folder.name,t,m))
+                        writer.writerow([t[i],m[i] if complete[i] else "",s[i] if complete[i] else "",c[i],len(runs)])
+                if complete.any():
+                    plot(dest/(folder.name+"_average.png"),[(folder.name,t,m)])
+                    averages.append((folder.name,t,m))
+                else:
+                    log(f"{folder.name}: aggregation HOLD — no common valid observations")
+        aggregations.append(aggregation)
     if averages:
         plot(out/"all_folder_averages.png",averages)
     failed=sum(r["status"]!="COMPLETE_UNVALIDATED" for r in reports)
-    (out/"summary.json").write_text(json.dumps(dict(version="2.0 RC5.3",validation="provisional",failed=failed,videos=reports),indent=2),encoding="utf-8")
+    (out/"summary.json").write_text(json.dumps(dict(version="2.0 RC5.3.2",validation="provisional",failed=failed,videos=reports,aggregations=aggregations,average_policy="complete_case_fixed_cohort",plot_max_points=80),indent=2),encoding="utf-8")
     archive=out.with_suffix(".zip")
     members=sorted(p for p in out.rglob("*") if p.is_file())
     with zipfile.ZipFile(archive,"w",zipfile.ZIP_DEFLATED) as z:
@@ -133,3 +134,4 @@ def run_batch_analysis(root,log_callback=None,progress_callback=None):
     log(f"Results ZIP: {archive}")
     progress(dict(stage="all_done",percent=100,video_index=total,total_videos=total))
     return out
+
