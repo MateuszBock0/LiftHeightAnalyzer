@@ -1,0 +1,59 @@
+name: Publish tested RC5.3.7 Windows pre-release
+on:
+  push:
+    branches: [release/rc537-publish]
+    paths: ['.github/workflows/publish-tested-rc537.yml']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: publish-rc537
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/release/rc537-publish'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TESTED_SHA: 'e11842a63c5a6675e4f2e0442fc2babee245a767'
+      RUN_ID: '50774491380'
+      ARTIFACT_ID: '17425937482'
+      TAG: 'v2.0.0-rc.5.3.7'
+    steps:
+      - name: Verify tested build and download exact artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID" | jq -e --arg sha "$TESTED_SHA" '.status == "completed" and .conclusion == "success" and .head_sha == $sha'
+          gh api "repos/$GH_REPO/actions/runs/50774491385" | jq -e --arg sha "$TESTED_SHA" '.status == "completed" and .conclusion == "success" and .head_sha == $sha'
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID" | jq -e --arg sha "$TESTED_SHA" --argjson run "$RUN_ID" '.expired == false and .name == "LiftHeightAnalyzer_RC53_Windows_Portable" and .workflow_run.id == $run and .workflow_run.head_sha == $sha and .digest == "sha256:6746781ddfeb9e09ca83d87f1507b200006fe63ef3f5ad20c0d2cbf2d95e48a7"'
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID/zip" > LiftHeightAnalyzer_v2.0_RC5.3.7_Windows.zip
+          echo "6746781ddfeb9e09ca83d87f1507b200006fe63ef3f5ad20c0d2cbf2d95e48a7  LiftHeightAnalyzer_v2.0_RC5.3.7_Windows.zip" | sha256sum --check
+          unzip -tq LiftHeightAnalyzer_v2.0_RC5.3.7_Windows.zip
+      - name: Publish pre-release at the tested commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite." >&2
+            exit 1
+          fi
+          cat > notes.md <<'EOF'
+          Windows Portable RC5.3.7 — measured terminal mark recovery.
+
+          - Preserve the strict path for existing successful recordings. When strict calibration fails, recover faint actual terminal marks using the observed minor-tick sequence and repeated spatial evidence on both arms of each ruler.
+          - Allow a small coherent image-space offset of paired rulers rather than requiring identical pixel rows. Retain the physical zero and piecewise calibrated geometry; never extrapolate a missing terminal mark.
+          - Record terminal recovery modes and paired-ruler mode in calibration JSON and QA. Tracking, nondecreasing measured-subsequence policy, charts, missing-value handling and desktop GUI are unchanged.
+
+          Local reference-frame replay (NumPy/SciPy grayscale and peak detection on the supplied normalized PNGs) recovered calibration for all 16 previously rejected recordings. 29/32 later diagnostic samples also independently recalibrated; all 32 passed a separate ruler registration replay. Four previously working original-video reference frames and one exported reference frame retained identical calibration values. These are sample-level checks, not full-video scientific validation.
+
+          63 portable tests and 12 legacy regression tests passed on Linux. Windows source tests, build, FFmpeg/FFprobe verification, packaged logic and desktop GUI smoke passed. Scientific accuracy remains provisional.
+
+          Extract the complete ZIP and run LiftHeightAnalyzer_RC53.exe with its _internal folder. Re-run the 17-recording batch and return the summary and any failure ZIP.
+
+          Tested code: e11842a63c5a6675e4f2e0442fc2babee245a767. No experimental footage is included in this pre-release.
+          EOF
+          gh release create "$TAG" --target "$TESTED_SHA" --title "LiftHeightAnalyzer v2.0 RC5.3.7 — Measured Terminal Mark Recovery" --prerelease --notes-file notes.md LiftHeightAnalyzer_v2.0_RC5.3.7_Windows.zip
+          gh release view "$TAG" --json isPrerelease,isDraft,assets,tagName,url | jq -e '.isPrerelease and (.isDraft | not) and (.assets | any(.name == "LiftHeightAnalyzer_v2.0_RC5.3.7_Windows.zip" and .size == 184684281))'
