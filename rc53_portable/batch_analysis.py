@@ -170,7 +170,7 @@ def run_batch_analysis(root,log_callback=None,progress_callback=None):
     if averages:
         plot(out/"all_folder_averages.png",averages)
     failed=sum(r["status"]!="COMPLETE_UNVALIDATED" for r in reports)
-    (out/"summary.json").write_text(json.dumps(dict(version="2.0 RC5.3.4",validation="provisional",failed=failed,qa_review=sum(bool(r.get("qa_flags")) for r in reports if r["status"]!="ERROR"),discovered_recordings=total,videos=reports,aggregations=aggregations,average_policy="complete_case_fixed_cohort",plot_max_points=80),indent=2),encoding="utf-8")
+    (out/"summary.json").write_text(json.dumps(dict(version="2.0 RC5.3.5",validation="provisional",failed=failed,qa_review=sum(bool(r.get("qa_flags")) for r in reports if r["status"]!="ERROR"),discovered_recordings=total,videos=reports,aggregations=aggregations,average_policy="complete_case_fixed_cohort",plot_max_points=80),indent=2),encoding="utf-8")
     archive=out.with_suffix(".zip")
     members=sorted(p for p in out.rglob("*") if p.is_file())
     with zipfile.ZipFile(archive,"w",zipfile.ZIP_DEFLATED) as z:
