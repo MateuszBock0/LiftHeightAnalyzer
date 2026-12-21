@@ -84,6 +84,41 @@ def _track(g, run):
     return x,y
 
 
+def select_porous_roi(im, center, top, bottom):
+    """Keep the old 20px strip unless it overlaps a reflective copper edge.
+
+    Use the original reference image only; no future frame or fabricated
+    observation is involved. Require a continuous darker, red-copper core
+    across the calibrated sample length before moving the measurement strip.
+    """
+    x0=round(center)-10; x1=x0+20
+    old=(x0,x1)
+    lo=max(0,int(np.ceil(top))); hi=min(im.shape[0],int(np.floor(bottom)))
+    if hi-lo<100 or not 0<=x0<x1<=im.shape[1]:
+        return old
+    band=im[lo:hi].astype(float)
+    b,g,r=band.transpose(2,0,1)
+    support=((r-b>30)&(r-g>15)).mean(0)
+    lum=band.mean((0,2))
+    ids=np.arange(max(0,x0-35),min(im.shape[1],x1+35))
+    good=ids[support[ids]>=.90]
+    if len(good)<20:
+        return old
+    floor=np.percentile(lum[good],20)
+    mask=np.zeros(im.shape[1],dtype=bool)
+    mask[good]=lum[good]<=1.25*floor
+    cores=[a for a in _runs(mask) if len(a)>=20 and np.any((a>=x0)&(a<x1))]
+    if not cores:
+        return old
+    core=max(cores,key=lambda a:(len(a),-abs(np.mean(a)-center)))
+    overlap=int(np.sum((core>=x0)&(core<x1)))
+    # Preserve working calibration for strips already mostly in the core.
+    if overlap>=16:
+        return old
+    start=int(np.clip(round(np.mean(core))-10,core[0],core[-1]-19))
+    return start,start+20
+
+
 def calibrate(image):
     if image is None or image.shape[:2] == (0,0):
         raise ValueError("Empty calibration frame")
@@ -105,14 +140,19 @@ def calibrate(image):
     xr,yr=_track(g,max(right,key=len))
     if np.max(abs(yl-yr))>7:
         raise ValueError("Ruler disagreement")
-    y=yl+(yr-yl)*(center-xl)/(xr-xl)
+    # Calibrate the measuring strip at its actual horizontal position.
+    roi=select_porous_roi(im,center,max(yl[1],yr[1]),min(yl[-6],yr[-6]))
+    old_roi=(round(center)-10,round(center)+10)
+    measurement_center=center if roi==old_roi else sum(roi)/2
+    y=yl+(yr-yl)*(measurement_center-xl)/(xr-xl)
     heights=list(range(75,5,-5))+list(range(5,-1,-1))
     # Search all calibrated heights, but avoid the dry reference band and
     # keep the search within the physical zero. The reference stays upper.
     return {"anchors":[[float(a),float(h)] for a,h in zip(y,heights)],
-            "roi":[round(center)-10,round(center)+10],
+            "roi":list(roi),
             "background":[40,100],
             "ruler_positions":[int(xl),int(xr)],
             "ruler_evidence":{"left":[[float(v),float(h)] for v,h in zip(yl,heights)],
                               "right":[[float(v),float(h)] for v,h in zip(yr,heights)]},
             "search":[max(40,int(np.ceil(y[0]))),min(925,int(np.floor(y[-1]))+1)]}
+
