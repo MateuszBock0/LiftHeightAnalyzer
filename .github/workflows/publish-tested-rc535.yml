@@ -1,0 +1,59 @@
+name: Publish tested RC5.3.5 Windows pre-release
+on:
+  push:
+    branches: [release/rc535-publish]
+    paths: ['.github/workflows/publish-tested-rc535.yml']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: publish-rc535
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/release/rc535-publish'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TESTED_SHA: '797bf40c1f2186c1e745457b068e2766ab91bafa'
+      RUN_ID: '50762661289'
+      ARTIFACT_ID: '17420608144'
+      TAG: 'v2.0.0-rc.5.3.5'
+    steps:
+      - name: Verify tested build and download exact artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID" | jq -e --arg sha "$TESTED_SHA" '.status == "completed" and .conclusion == "success" and .head_sha == $sha'
+          gh api "repos/$GH_REPO/actions/runs/50762661302" | jq -e --arg sha "$TESTED_SHA" '.status == "completed" and .conclusion == "success" and .head_sha == $sha'
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID" | jq -e --arg sha "$TESTED_SHA" --argjson run "$RUN_ID" '.expired == false and .name == "LiftHeightAnalyzer_RC53_Windows_Portable" and .workflow_run.id == $run and .workflow_run.head_sha == $sha and .digest == "sha256:c8551ee4217f37ddb8659d72dab4debb62e7b039f48660141636ff15f31d497a"'
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID/zip" > LiftHeightAnalyzer_v2.0_RC5.3.5_Windows.zip
+          echo "c8551ee4217f37ddb8659d72dab4debb62e7b039f48660141636ff15f31d497a  LiftHeightAnalyzer_v2.0_RC5.3.5_Windows.zip" | sha256sum --check
+          unzip -tq LiftHeightAnalyzer_v2.0_RC5.3.5_Windows.zip
+      - name: Publish pre-release at the tested commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite." >&2
+            exit 1
+          fi
+          cat > notes.md <<'EOF'
+          Windows Portable RC5.3.5 — automatic inclined porous-copper ROI.
+
+          - Fit a reference-only specimen centreline from local dark-copper cross sections, sample at row-specific x positions, and preserve the fixed ROI when evidence is weak or drift negligible.
+          - Calculate height anchors and physical zero at intersections of the fitted axis with paired ruler tick lines. Display inclined ROI and representative iso-height guides in diagnostics.
+          - Keep the lower-bound tracker and nondecreasing observed-subsequence policy unchanged.
+
+          Reference checks on five recordings found image-axis inclinations of 0.73–1.91 degrees. Four original-video profile/tracker replays (10788 frames, FFmpeg resize and previously recorded translations) retained 10151 versus 10129 observations; final heights differed by at most 0.19 mm. Exported missing-frame replay for Vert20sIV retained eligible candidates in 1683 of 1686 missing frames including all 1284 in the final gap; final candidate 22.30 mm. The exported video replay is not a full original-video measurement run.
+
+          Nine added geometry tests, Linux integration, Windows source tests, build, packaged logic and desktop GUI smoke passed. Scientific accuracy remains provisional; inspect calibration JSON, overlays, QA and original-video output before publication.
+
+          Extract the complete ZIP and run LiftHeightAnalyzer_RC53.exe. Use the included Experiments folder or Select folder, then Start analysis. Keep the _internal folder beside the executable.
+          
+          Tested code: 797bf40c1f2186c1e745457b068e2766ab91bafa. No experimental footage is included. This is a pre-release; the earlier releases are unchanged.
+          EOF
+          gh release create "$TAG" --target "$TESTED_SHA" --title "LiftHeightAnalyzer v2.0 RC5.3.5 — Adaptive Inclined ROI" --prerelease --notes-file notes.md LiftHeightAnalyzer_v2.0_RC5.3.5_Windows.zip
+          gh release view "$TAG" --json isPrerelease,isDraft,assets,tagName,url | jq -e '.isPrerelease and (.isDraft | not) and (.assets | any(.name == "LiftHeightAnalyzer_v2.0_RC5.3.5_Windows.zip" and .size == 184674201))'
