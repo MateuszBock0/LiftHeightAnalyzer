@@ -1,4 +1,4 @@
-LiftHeightAnalyzer RC5.3 — automatic physical measurement
+LiftHeightAnalyzer RC5.3.2 — automatic physical measurement
 
 Run from this directory: python app.py
 Windows portable: extract the entire ZIP and run LiftHeightAnalyzer_RC53.exe.
@@ -34,12 +34,12 @@ with per-experiment and per-recording folders plus a ZIP archive:
 - results.csv: raw frame-level optical decisions and candidates.
 - results_validated.csv: final accepted or missing heights, original values
   and coordinates, status, rejection reasons and motion estimates.
-- trajectory.png: nondecreasing observed heights in mm; gaps preserved.
+- trajectory.png: up to 80 actual accepted observations, connected visually by\n  straight lines; the full CSV retains every frame and every missing value.
 - diagnostic.mp4: final per-frame decisions, including green accepted
   front, red excluded raw front, cyan zero and orange lower boundary.
 - simple.mp4: accepted front only; ten diagnostic PNG snapshots.
 - Per-experiment comparison and average CSV/plots (matching time bases only),
-  overall folder averages, summary.json and ZIP archive.
+  overall folder averages, summary.json and ZIP archive. The average is\n  calculated only at times when every recording in the folder has an accepted\n  observation. The common duration is limited by the shortest recording.\n  CSV records the number of available observations even when mean/std are\n  blank. Failed recordings or mismatched time bases prevent folder averaging.\n  Charts use up to 80 actual points per curve (including first and last),\n  connected for display only, with comma-separated units and no chart title.\n  Sampling and lines do not change the full-resolution measurement CSV.
 - qa.json / qa_report.json: counts, missing intervals and provenance.
 
 Limits:
