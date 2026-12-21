@@ -1,0 +1,60 @@
+name: Publish tested RC5.3.6 Windows pre-release
+on:
+  push:
+    branches: [release/rc536-publish]
+    paths: ['.github/workflows/publish-tested-rc536.yml']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: publish-rc536
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/release/rc536-publish'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TESTED_SHA: '745151aaa1dc6eeaaa77de5ae8eed100e728a747'
+      RUN_ID: '50765072528'
+      ARTIFACT_ID: '17421987798'
+      TAG: 'v2.0.0-rc.5.3.6'
+    steps:
+      - name: Verify tested build and download exact artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID" | jq -e --arg sha "$TESTED_SHA" '.status == "completed" and .conclusion == "success" and .head_sha == $sha'
+          gh api "repos/$GH_REPO/actions/runs/50765072622" | jq -e --arg sha "$TESTED_SHA" '.status == "completed" and .conclusion == "success" and .head_sha == $sha'
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID" | jq -e --arg sha "$TESTED_SHA" --argjson run "$RUN_ID" '.expired == false and .name == "LiftHeightAnalyzer_RC53_Windows_Portable" and .workflow_run.id == $run and .workflow_run.head_sha == $sha and .digest == "sha256:3b171aa0d6a55925141762027f4384a1db28111656461cc2be136dda43539dab"'
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID/zip" > LiftHeightAnalyzer_v2.0_RC5.3.6_Windows.zip
+          echo "3b171aa0d6a55925141762027f4384a1db28111656461cc2be136dda43539dab  LiftHeightAnalyzer_v2.0_RC5.3.6_Windows.zip" | sha256sum --check
+          unzip -tq LiftHeightAnalyzer_v2.0_RC5.3.6_Windows.zip
+      - name: Publish pre-release at the tested commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite." >&2
+            exit 1
+          fi
+          cat > notes.md <<'EOF'
+          Windows Portable RC5.3.6 — calibration failure diagnostics.
+
+          - Preserve the strict paired-ruler calibration and existing inclined measurement engine.
+          - Record the exact failure stage, left/right ruler candidate peaks and rejection counts, traceback, video metadata, native reference and normalized debug frames when readable.
+          - Create a separate _analysis_v2_*_failures.zip with only failure evidence and batch summary. Failed recordings remain excluded from averages.
+          - No measurement is fabricated and no calibration acceptance threshold is relaxed.
+
+          User RC5.3.5 batch evidence: Vert20sIV retained 2628/2697 observations (97.44%), but 16 other recordings failed calibration. Their source frames were absent from the returned output. This release adds the evidence needed to investigate those failures; it does not claim that they are fixed.
+
+          57 portable tests and 12 legacy regression tests passed on Linux; the Windows build, packaged logic and GUI smoke checks are required by the release workflow. Scientific accuracy remains provisional.
+
+          Extract the complete ZIP and run LiftHeightAnalyzer_RC53.exe. Keep the _internal folder beside the executable. Run the same experiments and share only the generated failures ZIP for investigation.
+
+          Tested code: 745151aaa1dc6eeaaa77de5ae8eed100e728a747. No experimental footage is included in this pre-release.
+          EOF
+          gh release create "$TAG" --target "$TESTED_SHA" --title "LiftHeightAnalyzer v2.0 RC5.3.6 — Calibration Failure Diagnostics" --prerelease --notes-file notes.md LiftHeightAnalyzer_v2.0_RC5.3.6_Windows.zip
+          gh release view "$TAG" --json isPrerelease,isDraft,assets,tagName,url | jq -e '.isPrerelease and (.isDraft | not) and (.assets | any(.name == "LiftHeightAnalyzer_v2.0_RC5.3.6_Windows.zip" and .size == 184682682))'
