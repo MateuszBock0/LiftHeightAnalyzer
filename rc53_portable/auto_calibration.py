@@ -9,7 +9,12 @@ def _runs(mask):
     return [a for a in np.split(ids, np.flatnonzero(np.diff(ids) > 1) + 1) if len(a)]
 
 
-def _minor_track(g, x, major):
+def _count(stats,key):
+    if stats is not None:
+        stats[key]=stats.get(key,0)+1
+
+
+def _minor_track(g, x, major, stats=None):
     """Match the four 1 mm marks and the actual terminal mark, not the backing."""
     sig = g[:, x-3:x+4].mean(1)
     p, props = find_peaks(sig, prominence=65, distance=4)
@@ -17,6 +22,7 @@ def _minor_track(g, x, major):
     step = (major[-1] - major[-2]) / 5
     i5 = np.flatnonzero(abs(p-major[-1]) <= 4)
     if not len(i5):
+        _count(stats,"missing_5mm_anchor")
         return None
     y5 = p[i5[np.argmax(prom[i5])]]
     found = [y5]
@@ -25,34 +31,47 @@ def _minor_track(g, x, major):
         expected = y5 + k*step
         ids = np.flatnonzero(abs(p-expected) <= 3)
         if not len(ids):
+            _count(stats,f"missing_{5-k}mm_tick")
             return None
         i = ids[np.argmin(abs(p[ids]-expected))]
         found.append(p[i]); strength.append(prom[i])
     fit = np.polyfit(np.arange(5), found, 1)
     if max(abs(np.polyval(fit, np.arange(5))-found)) > 1.25:
+        _count(stats,"irregular_minor_spacing")
         return None
     expected = np.polyval(fit, 5)
     ids = np.flatnonzero(abs(p-expected) <= 4.0)
     if not len(ids):
+        _count(stats,"missing_terminal_zero")
         return None
+    _count(stats,"complete_minor_sequence")
     # Zero must be a measured mark. A stronger, separate backing line is
     # not selected simply for being brighter.
     return [(float(np.mean(strength) - 12*abs(p[i]-expected)),
              np.array(found+[p[i]],float)) for i in ids]
 
 
-def _track(g, run):
+def _track(g, run, trace=None):
     center = int(np.median(run))
     options = []
+    stats={} if trace is not None else None
+    if trace is not None:
+        trace.update(strip_x=[int(run[0]),int(run[-1])],centre_x=center,
+                     major_columns=[],counts=stats,minor_counts={})
     for x in range(center-7, center+8):
         sig = g[:, x-8:x+9].mean(1)
         p, props = find_peaks(sig, prominence=140, distance=30)
         p = p[(p>65)&(p<925)]
+        if trace is not None:
+            trace['major_columns'].append({'x':x,'peaks_y':p.tolist()})
         for j in range(len(p)-14):
             major = p[j:j+15]
             gaps = np.diff(major)
+            _count(stats,"major_windows")
             if np.any((gaps<33)|(gaps>70)) or np.any((gaps[1:]/gaps[:-1]<.80)|(gaps[1:]/gaps[:-1]>1.24)):
+                _count(stats,"major_gap_rejected")
                 continue
+            _count(stats,"major_gap_passed")
             edges = []
             for side in (-1, 1):
                 candidates = []
@@ -60,27 +79,42 @@ def _track(g, run):
                     ex = x+side*distance
                     if not 3 <= ex < g.shape[1]-3:
                         continue
-                    track = _minor_track(g, ex, major)
+                    track = _minor_track(g, ex, major, trace["minor_counts"] if trace is not None else None)
                     if track is not None:
                         candidates.extend((score, ex, ys) for score,ys in track)
                 if candidates:
                     edges.append(sorted(candidates,key=lambda a:a[0],reverse=True))
             if len(edges)!=2:
+                _count(stats,"missing_minor_sequence_on_one_or_both_arms")
                 continue
             pairs=[(l,r) for l in edges[0] for r in edges[1]
                    if np.max(abs(l[2]-r[2]))<=6]
             if not pairs:
+                _count(stats,"minor_arm_disagreement")
                 continue
             left,right=max(pairs,key=lambda q:q[0][0]+q[1][0])
             # Interpolate between actual marks on both arms of the same ruler.
             minor = left[2]+(right[2]-left[2])*(x-left[1])/(right[1]-left[1])
             if abs(minor[0]-major[-1])>2.5 or np.max(abs(left[2]-right[2]))>6:
+                _count(stats,"minor_major_disagreement")
                 continue
             score = np.mean(sig[major])-np.mean(sig)+.5*(left[0]+right[0])
             options.append((score,x,np.r_[major[:-1],minor]))
     if not options:
+        if trace is not None:
+            if not stats.get('major_windows',0):
+                reason='INSUFFICIENT_MAJOR_PEAKS'
+            elif not stats.get('major_gap_passed',0):
+                reason='MAJOR_SPACING_REJECTED'
+            elif stats.get('minor_arm_disagreement',0) or stats.get('minor_major_disagreement',0):
+                reason='MINOR_MARK_ALIGNMENT_REJECTED'
+            else:
+                reason='MINOR_OR_TERMINAL_SEQUENCE_NOT_FOUND'
+            trace.update(status='ERROR',reason=reason)
         raise ValueError("Ruler sequence or terminal 1 mm marks not found")
     _,x,y=max(options,key=lambda a:a[0])
+    if trace is not None:
+        trace.update(status='PASS',selected_x=int(x),selected_ticks_y=y.tolist(),valid_options=len(options))
     return x,y
 
 
@@ -188,13 +222,21 @@ def axis_ruler_intersections(yl,yr,xl,xr,axis):
     return y
 
 
-def calibrate(image):
+def calibrate(image, diagnostics=None):
+    trace=diagnostics if diagnostics is not None else {}
+    trace.update(stage='reference_frame',normalized_size=[540,960],
+                 thresholds=dict(major_count=15,major_prominence=140,major_distance_px=30,
+                                 major_gap_px=[33,70],major_gap_ratio=[.80,1.24],
+                                 minor_prominence=65,minor_distance_px=4,minor_tolerance_px=3,
+                                 minor_fit_residual_px=1.25,terminal_tolerance_px=4,
+                                 arm_disagreement_px=6,ruler_disagreement_px=7))
     if image is None or image.shape[:2] == (0,0):
         raise ValueError("Empty calibration frame")
     im=cv2.resize(image,(540,960))
     g=cv2.cvtColor(im,cv2.COLOR_BGR2GRAY).astype(float)
     b,gr,r=cv2.split(im.astype(float))
     runs=[a for a in _runs(((r-b>30)&(r-gr>15))[:480].mean(0)>.65) if len(a)>=20]
+    trace.update(stage="copper_strip",copper_candidates=[[int(a[0]),int(a[-1])] for a in runs])
     if not runs:
         raise ValueError("Copper sample not found")
     copper=max(runs,key=len)
@@ -203,12 +245,28 @@ def calibrate(image):
     strips=[a for a in _runs(dark) if len(a)>=24 and abs(np.mean(a)-center)<180]
     left=[a for a in strips if a[-1]<center-25]
     right=[a for a in strips if a[0]>center+25]
+    trace.update(stage='ruler_strips',copper_center_x=center,
+                 dark_strips=[[int(a[0]),int(a[-1])] for a in strips],
+                 left_strips=[[int(a[0]),int(a[-1])] for a in left],
+                 right_strips=[[int(a[0]),int(a[-1])] for a in right])
     if not left or not right:
         raise ValueError("Two ruler strips not found")
-    xl,yl=_track(g,max(left,key=len))
-    xr,yr=_track(g,max(right,key=len))
+    trace.update(stage='ruler_tracks',tracks={})
+    results={};failed=[]
+    for side, candidates in [('left',left),('right',right)]:
+        evidence={};trace['tracks'][side]=evidence
+        try:
+            results[side]=_track(g,max(candidates,key=len),evidence)
+        except ValueError:
+            failed.append(side)
+    if failed:
+        trace['failed_sides']=failed
+        raise ValueError("Ruler sequence or terminal 1 mm marks not found")
+    xl,yl=results['left'];xr,yr=results['right']
+    trace.update(stage='ruler_pair',paired_tick_differences_px=abs(yl-yr).tolist())
     if np.max(abs(yl-yr))>7:
         raise ValueError("Ruler disagreement")
+    trace["stage"]="porous_roi_and_physical_anchors"
     # Calibrate the measuring strip at its actual horizontal position.
     roi=select_porous_roi(im,center,max(yl[1],yr[1]),min(yl[-6],yr[-6]))
     old_roi=(round(center)-10,round(center)+10)
@@ -225,6 +283,7 @@ def calibrate(image):
     heights=list(range(75,5,-5))+list(range(5,-1,-1))
     # Search all calibrated heights, but avoid the dry reference band and
     # keep the search within the physical zero. The reference stays upper.
+    trace["stage"]="complete"
     return {"anchors":[[float(a),float(h)] for a,h in zip(y,heights)],
             "roi":list(roi),
             "roi_axis":axis,
