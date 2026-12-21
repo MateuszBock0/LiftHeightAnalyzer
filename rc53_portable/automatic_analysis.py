@@ -49,6 +49,10 @@ def analyse_video(video, output, progress=lambda n:None, export_progress=lambda 
     for (yl,h),(yr,_) in zip(cfg["ruler_evidence"]["left"],cfg["ruler_evidence"]["right"]):
         cv2.line(frame,(xl,round(yl)),(xr,round(yr)),(255,255,0) if h==0 else (0,180,255),1)
         cv2.putText(frame,str(int(h)),(xr+6,round(yr)),cv2.FONT_HERSHEY_SIMPLEX,.35,(255,255,255),1)
+    from physical_mode import PhysicalDetector
+    geometry=PhysicalDetector(**{k:v for k,v in cfg.items() if k != 'video_sha256'})
+    for p0,p1 in geometry.roi_edges(0,geometry.zero):
+        cv2.line(frame,p0,p1,(255,255,255),1)
     if not cv2.imwrite(str(out/"calibration_overlay.png"),frame):
         raise RuntimeError("Cannot save calibration overlay")
     return rows
