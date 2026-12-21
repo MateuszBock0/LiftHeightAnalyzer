@@ -1,4 +1,4 @@
-LiftHeightAnalyzer RC5.3.6 — automatic physical measurement
+LiftHeightAnalyzer RC5.3.7 — automatic physical measurement
 
 Run from this directory: python app.py
 Windows portable: extract the entire ZIP and run LiftHeightAnalyzer_RC53.exe.
@@ -91,3 +91,5 @@ checks imports and both legacy and physical logic; the GUI smoke tests the origi
 for a full experimental recording run on the Windows executable.
 
 RC5.3.6 failure diagnostics: failed recordings retain error.json, native and normalized reference frames when readable, a debug overlay, and additional sampled frames. Per-ruler rejection counts and candidate peaks identify calibration failure stages. A separate _analysis_v2_*_failures.zip includes only failure diagnostics and summary. Calibration acceptance is unchanged; no failed recording is included in folder averages.
+
+RC5.3.7 recovers faint measured terminal marks only after strict calibration fails. At least three of the four minor marks must retain the original contrast threshold, terminal candidates must be within 2 px of the observed minor sequence if below the strict prominence threshold, and the complete sequence must recur across neighbouring columns on both arms of each ruler. A coherent paired-ruler image offset up to 12 px is accepted only with smooth per-height correspondence; no zero is extrapolated. Calibration JSON and QA record the recovery and pair modes. Measurement tracking, exports, aggregation and the user interface remain unchanged.
