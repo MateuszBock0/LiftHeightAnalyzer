@@ -119,6 +119,75 @@ def select_porous_roi(im, center, top, bottom):
     return start,start+20
 
 
+def fit_porous_axis(im, center, top, bottom):
+    """Fit a slanted centreline to repeated local dark-copper cross sections.
+
+    Return None without sufficient coherent evidence. Small holes in the mask
+    accommodate texture, not broad reflections. Reject large outliers before
+    fitting; keep a 20 pixel strip entirely inside the detected core in most
+    reference bands. The model uses only the reference image.
+    """
+    start=max(50,int(np.ceil(top))); stop=min(im.shape[0]-15,int(np.floor(bottom)))
+    ys=np.arange(start,stop,35,dtype=int)
+    if len(ys)<8:
+        return None
+    lo=max(0,round(center)-65); hi=min(im.shape[1],round(center)+66)
+    points=[]
+    for y in ys:
+        band=im[y-12:y+13,lo:hi].astype(float)
+        b,g,r=band.transpose(2,0,1)
+        support=((r-b>30)&(r-g>15)).mean(0)
+        lum=band.mean((0,2)); good=np.flatnonzero(support>=.80)
+        if len(good)<20:
+            continue
+        mask=np.zeros(hi-lo,dtype=bool)
+        mask[good]=lum[good]<=1.25*np.percentile(lum[good],20)
+        # Bridge isolated one/two pixel holes, never broad light edges.
+        for hole in _runs(~mask):
+            if len(hole)<=2 and hole[0]>0 and hole[-1]<len(mask)-1:
+                mask[hole]=True
+        cores=[v+lo for v in _runs(mask) if len(v)>=20 and abs(v.mean()+lo-center)<=45]
+        if not cores:
+            continue
+        core=max(cores,key=lambda v:(len(v),-abs(v.mean()-center)))
+        points.append((y,float(core.mean()),int(core[0]),int(core[-1])))
+    if len(points)<max(8,int(np.ceil(.70*len(ys)))):
+        return None
+    pts=np.asarray(points,float); yy,xx,left,right=pts.T
+    # Median pairwise slopes are robust to isolated glints / partial bands.
+    a,b=np.triu_indices(len(yy),1)
+    slope=float(np.median((xx[b]-xx[a])/(yy[b]-yy[a])))
+    intercept=float(np.median(xx-slope*yy))
+    inliers=abs(xx-(slope*yy+intercept))<=3.5
+    if inliers.sum()<max(8,int(np.ceil(.75*len(ys)))):
+        return None
+    if yy[inliers].min()>ys[0]+70 or yy[inliers].max()<ys[-1]-70:
+        return None
+    slope,intercept=map(float,np.polyfit(yy[inliers],xx[inliers],1))
+    x=slope*yy+intercept
+    inside=(x-10>=left-.5)&(x+9<=right+.5)&inliers
+    if inside.sum()<max(8,int(np.ceil(.75*len(ys)))) or abs(slope)>.25:
+        return None
+    ends=intercept+slope*np.array([0,im.shape[0]-1])
+    if ends.min()<10 or ends.max()>im.shape[1]-10:
+        return None
+    return {"slope":slope,"intercept":intercept,"bands_used":int(inside.sum()),
+            "bands_total":int(len(ys)),"median_residual_px":float(np.median(abs(xx[inliers]-x[inliers])))}
+
+
+def axis_ruler_intersections(yl,yr,xl,xr,axis):
+    """Intersection of x=a*y+b with each paired tick's measured line."""
+    m=(np.asarray(yr,float)-np.asarray(yl,float))/(xr-xl)
+    den=1-m*axis['slope']
+    if np.any(abs(den)<.5):
+        raise ValueError('Ill-conditioned ruler/sample intersection')
+    y=(np.asarray(yl,float)+m*(axis['intercept']-xl))/den
+    x=axis['slope']*y+axis['intercept']
+    if np.any((x<=xl)|(x>=xr)) or not np.all(np.diff(y)>0):
+        raise ValueError('Inclined calibration outside paired ruler geometry')
+    return y
+
+
 def calibrate(image):
     if image is None or image.shape[:2] == (0,0):
         raise ValueError("Empty calibration frame")
@@ -145,11 +214,20 @@ def calibrate(image):
     old_roi=(round(center)-10,round(center)+10)
     measurement_center=center if roi==old_roi else sum(roi)/2
     y=yl+(yr-yl)*(measurement_center-xl)/(xr-xl)
+    axis=fit_porous_axis(im,center,50,min(yl[-1],yr[-1])-15)
+    # Subpixel drift is not meaningful; retain the earlier working strip.
+    if axis is not None and abs(axis['slope'])*(y[-1]-y[0])>=3:
+        y=axis_ruler_intersections(yl,yr,xl,xr,axis)
+        mid=int(round(axis['intercept']+axis['slope']*float(np.mean(y))))
+        roi=(mid-10,mid+10)
+    else:
+        axis=None
     heights=list(range(75,5,-5))+list(range(5,-1,-1))
     # Search all calibrated heights, but avoid the dry reference band and
     # keep the search within the physical zero. The reference stays upper.
     return {"anchors":[[float(a),float(h)] for a,h in zip(y,heights)],
             "roi":list(roi),
+            "roi_axis":axis,
             "background":[40,100],
             "ruler_positions":[int(xl),int(xr)],
             "ruler_evidence":{"left":[[float(v),float(h)] for v,h in zip(yl,heights)],
