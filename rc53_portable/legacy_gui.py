@@ -54,7 +54,7 @@ class LiftHeightAnalyzerApp:
         )
 
         self.build_ui()
-        self.root.title("Lift Height Analyzer v2.0 RC5.3")
+        self.root.title("Lift Height Analyzer v2.0 RC5.3.2")
 
         self.root.after(
             100,
@@ -683,3 +683,4 @@ def gui_self_test():
         assert "GUI regression" in app.log_text.get("1.0", "end")
     finally:
         root.destroy()
+
