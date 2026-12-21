@@ -1,4 +1,4 @@
-LiftHeightAnalyzer RC5.3.4 — automatic physical measurement
+LiftHeightAnalyzer RC5.3.5 — automatic physical measurement
 
 Run from this directory: python app.py
 Windows portable: extract the entire ZIP and run LiftHeightAnalyzer_RC53.exe.
@@ -18,6 +18,12 @@ Automatic workflow:
    The measurement strip is moved away from reflective copper edges only
    when a continuous darker copper core supports the shift. Working strips
    are retained; ruler anchors are evaluated at the new strip position.
+   RC5.3.5 fits an inclined centreline from repeated local dark-copper bands.
+   Strong fits follow the specimen with row-specific x sampling; weak or
+   near-vertical fits retain the previous fixed strip. Paired ruler tick
+   lines intersect the fitted axis to define physical anchors and zero.
+   Diagnostic height guides indicate representative heights, not the exact
+   shape of the liquid front. QA and calibration JSON retain axis evidence.
 3. Independent ruler patches estimate per-frame translation; uncertain
    geometry is reported as GEOMETRY_HOLD. Optical edge candidates use
    per-frame dry/wet contrast, local illumination and cross-strip agreement.
