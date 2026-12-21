@@ -54,7 +54,7 @@ class LiftHeightAnalyzerApp:
         )
 
         self.build_ui()
-        self.root.title("Lift Height Analyzer v2.0 RC5.3.2")
+        self.root.title("Lift Height Analyzer v2.0 RC5.3.3")
 
         self.root.after(
             100,
@@ -458,8 +458,12 @@ class LiftHeightAnalyzerApp:
                     ] = 100
 
                     summary = json.loads((self.output_folder / "summary.json").read_text(encoding="utf-8"))
-                    outcome = ("Analysis finished successfully." if summary["failed"] == 0
-                               else f"Analysis finished with {summary['failed']} failed recording(s).")
+                    if summary["failed"]:
+                        outcome = f"Analysis finished with {summary['failed']} failed recording(s)."
+                    elif summary.get("qa_review",0):
+                        outcome = f"Analysis finished — {summary['qa_review']} recording(s) require QA review."
+                    else:
+                        outcome = "Analysis finished successfully."
                     self.status_var.set(outcome)
 
                     self.video_var.set(
