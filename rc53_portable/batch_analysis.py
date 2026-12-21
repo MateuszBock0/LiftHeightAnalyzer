@@ -1,5 +1,6 @@
 """Batch adapter for the unchanged RC5.3 physical measurement engine."""
 import csv
+import os
 import json
 import time
 import zipfile
@@ -7,7 +8,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 from automatic_analysis import analyse_video
-from plot_style import plot_curves as plot
+from plot_style import plot_curves as plot, gap_limit_seconds
 
 
 def videos(folder):
@@ -16,17 +17,41 @@ def videos(folder):
 
 
 def experiment_groups(root):
+    """Treat every directory with direct recordings as its own experiment."""
     root=Path(root)
     groups=[]
-    direct=videos(root)
-    if direct:
-        groups.append((root,direct))
-    for folder in sorted(root.iterdir(),key=lambda p:p.name.lower()):
-        if folder.is_dir() and not folder.name.lower().startswith("_analysis"):
-            found=videos(folder)
-            if found:
-                groups.append((folder,found))
+    for current,dirs,_ in os.walk(root,followlinks=False):
+        dirs[:]=sorted((d for d in dirs if not d.casefold().startswith("_analysis")
+                        and not (Path(current)/d).is_symlink()),key=str.casefold)
+        folder=Path(current)
+        found=videos(folder)
+        if found:
+            groups.append((folder,found))
     return groups
+
+
+def measurement_quality(t,h):
+    """Informational QA only; never change accepted observations."""
+    valid=np.isfinite(h)
+    total=len(h)
+    count=int(valid.sum())
+    runs=np.diff(np.r_[False,~valid,False].astype(np.int8))
+    starts=np.flatnonzero(runs==1);ends=np.flatnonzero(runs==-1)
+    longest=int(max(ends-starts,default=0))
+    dt=float(np.median(np.diff(t))) if len(t)>1 else 0.
+    gap_seconds=longest*dt
+    flags=[]
+    if (count/total if total else 0.)<.80:
+        flags.append("LOW_COVERAGE")
+    # Include missing leading/trailing frames in the recording-quality audit.
+    if gap_seconds>gap_limit_seconds(t):
+        flags.append("LONG_MISSING_INTERVAL")
+    return dict(coverage_fraction=count/total if total else 0.,longest_missing_frames=longest,
+                longest_missing_seconds=gap_seconds,
+                first_valid_time_s=float(t[valid][0]) if count else None,
+                last_valid_time_s=float(t[valid][-1]) if count else None,
+                qa_flags=flags)
+
 
 
 def average_runs(runs):
@@ -61,20 +86,36 @@ def run_batch_analysis(root,log_callback=None,progress_callback=None):
     out=root/f"_analysis_v2_{time.time_ns()}"
     out.mkdir()
     reports=[]; averages=[]; aggregations=[]; index=0
+    # Reserve the nested output tree before creating recording folders.
+    # This avoids collisions when a recording and a child directory share a stem.
+    destinations={}
+    for folder,_ in groups:
+        if folder!=root:
+            dest=out/folder.relative_to(root)
+            dest.mkdir(parents=True,exist_ok=True)
+            destinations[folder]=dest
+    if any(folder==root for folder,_ in groups):
+        dest=out/"_root_recordings"
+        while dest.exists():
+            dest=dest.with_name(dest.name+"_")
+        dest.mkdir()
+        destinations[root]=dest
+    log(f"Discovered {total} recordings in {len(groups)} experiment folder(s).")
     for folder,files in groups:
-        dest=out/"_root_recordings" if folder==root else out/folder.name
-        dest.mkdir(exist_ok=True)
+        dest=destinations[folder]
+        group_name=folder.relative_to(root).as_posix() if folder!=root else "_root_recordings"
+
         runs=[]
         for video in files:
             index+=1
             work=dest/video.stem
-            if work.exists():
-                work=dest/(video.stem+"_"+str(index))
+            while work.exists():
+                work=work.with_name(work.name+"_recording")
             def update(percent,phase,stage="live"):
                 progress(dict(stage=stage,percent=percent,video_index=index,total_videos=total,
-                              folder_name=folder.name,video_name=video.name,phase=phase))
+                              folder_name=group_name,video_name=video.name,phase=phase))
             report=dict(video=str(video),output=str(work.relative_to(out)))
-            log(f"Starting {video.name}"); update(0,"Calibrating", "video_start")
+            log(f"Starting {group_name}/{video.name}"); update(0,"Calibrating", "video_start")
             try:
                 cap=cv2.VideoCapture(str(video))
                 try: n=int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
@@ -84,27 +125,32 @@ def run_batch_analysis(root,log_callback=None,progress_callback=None):
                 t=np.array([r["time_s"] for r in rows],dtype=float)
                 h=np.array([np.nan if r["height_mm"] is None else r["height_mm"] for r in rows],dtype=float)
                 valid=int(np.isfinite(h).sum())
+                quality=measurement_quality(t,h)
+                report.update(quality)
                 if not valid:
                     raise ValueError("No valid measurements; diagnostic files retained")
                 runs.append((video.name,t,h))
                 report.update(status="COMPLETE_UNVALIDATED",frames=len(rows),valid=valid)
                 log(f"{video.name}: {valid}/{len(rows)} accepted measurements")
+                if quality["qa_flags"]:
+                    log(f"QA REVIEW {video.name}: {', '.join(quality['qa_flags'])}; "
+                        f"longest missing interval {quality['longest_missing_seconds']:.2f} s")
             except Exception as error:
                 report.update(status="ERROR",error=str(error))
                 log(f"{video.name}: ERROR — {error}")
             reports.append(report)
             update(100, report["status"],"video_done" if report["status"]=="COMPLETE_UNVALIDATED" else "video_failed")
-        aggregation=dict(folder=folder.name,expected_runs=len(files),successful_runs=len(runs))
+        aggregation=dict(folder=group_name,expected_runs=len(files),successful_runs=len(runs))
         if runs:
             plot(dest/(folder.name+"_comparison.png"),runs)
         if len(runs)!=len(files):
             aggregation["status"]="HOLD_FAILED_RECORDINGS"
-            log(f"{folder.name}: aggregation HOLD — one or more recordings failed")
+            log(f"{group_name}: aggregation HOLD — one or more recordings failed")
         else:
             avg=average_runs(runs)
             if avg is None:
                 aggregation["status"]="HOLD_INCOMPATIBLE_TIMEBASE"
-                log(f"{folder.name}: aggregation HOLD — mismatched time bases")
+                log(f"{group_name}: aggregation HOLD — mismatched time bases")
             else:
                 t,m,s,c=avg
                 complete=np.isfinite(m)
@@ -116,15 +162,15 @@ def run_batch_analysis(root,log_callback=None,progress_callback=None):
                     for i in range(len(t)):
                         writer.writerow([t[i],m[i] if complete[i] else "",s[i] if complete[i] else "",c[i],len(runs)])
                 if complete.any():
-                    plot(dest/(folder.name+"_average.png"),[(folder.name,t,m)])
-                    averages.append((folder.name,t,m))
+                    plot(dest/(folder.name+"_average.png"),[(group_name,t,m)])
+                    averages.append((group_name,t,m))
                 else:
-                    log(f"{folder.name}: aggregation HOLD — no common valid observations")
+                    log(f"{group_name}: aggregation HOLD — no common valid observations")
         aggregations.append(aggregation)
     if averages:
         plot(out/"all_folder_averages.png",averages)
     failed=sum(r["status"]!="COMPLETE_UNVALIDATED" for r in reports)
-    (out/"summary.json").write_text(json.dumps(dict(version="2.0 RC5.3.2",validation="provisional",failed=failed,videos=reports,aggregations=aggregations,average_policy="complete_case_fixed_cohort",plot_max_points=80),indent=2),encoding="utf-8")
+    (out/"summary.json").write_text(json.dumps(dict(version="2.0 RC5.3.3",validation="provisional",failed=failed,qa_review=sum(bool(r.get("qa_flags")) for r in reports if r["status"]!="ERROR"),discovered_recordings=total,videos=reports,aggregations=aggregations,average_policy="complete_case_fixed_cohort",plot_max_points=80),indent=2),encoding="utf-8")
     archive=out.with_suffix(".zip")
     members=sorted(p for p in out.rglob("*") if p.is_file())
     with zipfile.ZipFile(archive,"w",zipfile.ZIP_DEFLATED) as z:
