@@ -39,3 +39,27 @@ class PlotStyleTests(unittest.TestCase):
                 self.assertEqual(ax.lines[0].get_marker(),"o")
                 self.assertTrue(path.is_file())
         plt.close("all")
+
+    def test_long_gap_is_not_connected_and_full_duration_shown(self):
+        from plot_style import segmented_plot_points
+        t=np.arange(2697)/60
+        h=np.full(len(t),np.nan);h[5:50]=2.;h[350:1320]=10.
+        x,y=segmented_plot_points(t,h)
+        self.assertEqual(np.isfinite(x).sum(),80)
+        self.assertEqual(np.isnan(x).sum(),1)
+        self.assertTrue(np.isnan(y).sum()==1)
+        from matplotlib import pyplot as plt
+        with TemporaryDirectory() as tmp:
+            with patch.object(plt,"close"):
+                plot_curves(Path(tmp)/"test.png",[("A",t,h)])
+                ax=plt.gcf().axes[0]
+                self.assertAlmostEqual(ax.get_xlim()[1],t[-1])
+        plt.close("all")
+
+    def test_sampling_does_not_invent_gap(self):
+        from plot_style import segmented_plot_points
+        t=np.arange(2697)/60
+        h=np.arange(2697,dtype=float)
+        x,y=segmented_plot_points(t,h)
+        self.assertEqual(len(x),80)
+        self.assertTrue(np.isfinite(x).all())
