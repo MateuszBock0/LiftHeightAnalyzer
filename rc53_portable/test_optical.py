@@ -45,6 +45,18 @@ class OpticalTest(unittest.TestCase):
         self.assertAlmostEqual(cfg['anchors'][-1][0],zero,delta=2)
         self.assertEqual(cfg['anchors'][-1][1],0)
 
+    def test_inclined_sample_automatic_calibration(self):
+        image,zero=fixture(118)
+        image[:,234:286]=170
+        for y in range(960):
+            c=round(260+.035*(y-480))
+            image[y,c-22:c+22]=(65,90,160)
+        cfg=calibrate(image)
+        self.assertIsNotNone(cfg['roi_axis'])
+        self.assertAlmostEqual(cfg['roi_axis']['slope'],.035,delta=.003)
+        self.assertAlmostEqual(cfg['anchors'][-1][0],zero,delta=2)
+        self.assertEqual(cfg['anchors'][-1][1],0)
+
     def test_missing_rulers(self):
         with self.assertRaises(ValueError):
             calibrate(np.full((960,540,3),130,np.uint8))
