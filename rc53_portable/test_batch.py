@@ -75,3 +75,55 @@ class BatchTest(unittest.TestCase):
             summary=json.loads((out/"summary.json").read_text())
             self.assertEqual(summary["aggregations"][0]["status"],"HOLD_FAILED_RECORDINGS")
             self.assertFalse(any(out.rglob("*_average.csv")))
+
+    def test_nested_user_tree_discovers_all_17(self):
+        names={"batchII":1,"batchIII/1m":4,"batchIII/20s":4,
+               "batchV/T1":2,"batchV/T20":2,"batchV/V1":2,"batchV/V20":2}
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            for rel,n in names.items():
+                folder=root/rel;folder.mkdir(parents=True)
+                for i in range(n):
+                    (folder/f"run_{i}.mp4").touch()
+                (folder/"ignore_me.mp4").touch()
+                bad=folder/"_analysis_old";bad.mkdir()
+                (bad/"diagnostic.mp4").touch()
+            found={p.relative_to(root).as_posix():len(v) for p,v in experiment_groups(root)}
+            self.assertEqual(found,names)
+            self.assertEqual(sum(found.values()),17)
+            def fake(video,out,progress,export_progress):
+                out.mkdir()
+                (out/"results_validated.csv").write_text("frame,height_mm\n0,1\n")
+                return [{"time_s":0.0,"height_mm":1.0},{"time_s":0.1,"height_mm":2.0}]
+            with patch("batch_analysis.analyse_video",side_effect=fake):
+                out=run_batch_analysis(root)
+            summary=json.loads((out/"summary.json").read_text())
+            self.assertEqual(summary["discovered_recordings"],17)
+            self.assertEqual(len(summary["videos"]),17)
+            self.assertEqual(len(summary["aggregations"]),7)
+            for rel in names:
+                self.assertTrue((out/rel/(Path(rel).name+"_average.csv")).is_file())
+
+    def test_nested_group_labels_and_collision(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            for rel in ("A","A/run","B/run"):
+                p=root/rel;p.mkdir(parents=True,exist_ok=True);(p/"run.mp4").touch()
+            def fake(video,out,progress,export_progress):
+                out.mkdir()
+                return [{"time_s":0.0,"height_mm":1.0}]
+            with patch("batch_analysis.analyse_video",side_effect=fake):
+                out=run_batch_analysis(root)
+            summary=json.loads((out/"summary.json").read_text())
+            self.assertEqual({r["folder"] for r in summary["aggregations"]},{"A","A/run","B/run"})
+            self.assertEqual(len({r["output"] for r in summary["videos"]}),3)
+            self.assertTrue((out/"A/run_recording").is_dir())
+
+    def test_quality_warning(self):
+        from batch_analysis import measurement_quality
+        t=np.arange(1000)/60
+        h=np.full(1000,np.nan);h[10:20]=2;h[400:700]=3
+        q=measurement_quality(t,h)
+        self.assertAlmostEqual(q["coverage_fraction"],.31)
+        self.assertEqual(q["longest_missing_frames"],380)
+        self.assertEqual(q["qa_flags"],["LOW_COVERAGE","LONG_MISSING_INTERVAL"])
