@@ -1,0 +1,24 @@
+name: Promote tested RC5.3.10 release
+on:
+  push:
+    branches: [release/rc5310-promote]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  promote:
+    if: github.ref == 'refs/heads/release/rc5310-promote'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify and promote existing release without changing assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=v2.0.0-rc.5.3.10
+          gh api "repos/$GH_REPO/releases/tags/$tag" > before.json
+          jq -e '.id == 491579504 and .target_commitish == "1648e7f34317f63170aa6cb59946ce160476fdf3" and (.draft | not) and (.assets | map(.id) | sort) == [917026445,917026447]' before.json
+          gh api --method PATCH "repos/$GH_REPO/releases/491579504" -F prerelease=false -f make_latest=true > after.json
+          jq -e '.prerelease == false and (.draft | not) and (.assets | map(.id) | sort) == [917026445,917026447]' after.json
+          gh api "repos/$GH_REPO/releases/latest" --jq .tag_name | grep -Fx "$tag"
