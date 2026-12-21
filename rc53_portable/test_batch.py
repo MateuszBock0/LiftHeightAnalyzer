@@ -25,17 +25,24 @@ class BatchTest(unittest.TestCase):
                 (out/"results_validated.csv").write_text("frame,height_mm\n0,1\n")
                 progress(1); export_progress(1)
                 return [{"time_s":0.0,"height_mm":1.0},{"time_s":0.1,"height_mm":None}]
-            events=[]
+            events=[]; logs=[]
             with patch("batch_analysis.analyse_video",side_effect=fake):
-                out=run_batch_analysis(root,progress_callback=events.append)
+                out=run_batch_analysis(root,progress_callback=events.append,log_callback=logs.append)
             summary=json.loads((out/"summary.json").read_text())
             self.assertEqual(summary["failed"],1)
             self.assertTrue((out/"A/A_average.csv").is_file())
             self.assertTrue((out/"all_folder_averages.png").is_file())
             self.assertEqual(events[-1]["stage"],"all_done")
+            self.assertTrue((out/"Figures"/"all_folder_averages.pdf").is_file())
+            self.assertTrue((out/"Figures"/"groups"/"A"/"average.png").is_file())
+            self.assertTrue((out/"Figures"/"recordings"/"A"/"ok"/"trajectory.svg").is_file())
+            self.assertEqual(summary["publication_figures"]["errors"],[])
+            self.assertEqual([line.split("]")[0] for line in logs],[f"[{i:04d}" for i in range(1,len(logs)+1)])
+            self.assertIn("FINISHED", (out/"analysis.log").read_text(encoding="utf-8"))
             with zipfile.ZipFile(out.with_suffix(".zip")) as z:
                 self.assertIsNone(z.testzip())
                 self.assertIn("A/ok/results_validated.csv",z.namelist())
+                self.assertEqual(z.read("analysis.log"),(out/"analysis.log").read_bytes())
     def test_missing_and_incompatible_timebase(self):
         t=np.array([0.,1.])
         result=average_runs([("A",t,np.array([2.,np.nan])),("B",t,np.array([4.,np.nan]))])
@@ -135,3 +142,4 @@ class BatchTest(unittest.TestCase):
         self.assertAlmostEqual(q["coverage_fraction"],.31)
         self.assertEqual(q["longest_missing_frames"],380)
         self.assertEqual(q["qa_flags"],["LOW_COVERAGE","LONG_MISSING_INTERVAL"])
+

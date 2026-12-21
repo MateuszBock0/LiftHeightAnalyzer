@@ -54,7 +54,7 @@ class LiftHeightAnalyzerApp:
         )
 
         self.build_ui()
-        self.root.title("Lift Height Analyzer v2.0 RC5.3.9")
+        self.root.title("Lift Height Analyzer v2.0 RC5.3.10")
 
         self.root.after(
             100,
@@ -357,18 +357,7 @@ class LiftHeightAnalyzerApp:
             "Preparing analysis..."
         )
 
-        self.log_text.configure(
-            state="normal"
-        )
-
-        self.log_text.delete(
-            "1.0",
-            "end"
-        )
-
-        self.log_text.configure(
-            state="disabled"
-        )
+        self.append_log("\n--- NEW ANALYSIS ---")
 
         self.output_folder = None
 
@@ -464,6 +453,8 @@ class LiftHeightAnalyzerApp:
                         outcome = f"Analysis finished — {summary['qa_review']} recording(s) require QA review."
                     else:
                         outcome = "Analysis finished successfully."
+                    if summary.get("publication_figures",{}).get("errors"):
+                        outcome += " Publication figure export errors; see log."
                     self.status_var.set(outcome)
 
                     self.video_var.set(
@@ -687,4 +678,5 @@ def gui_self_test():
         assert "GUI regression" in app.log_text.get("1.0", "end")
     finally:
         root.destroy()
+
 
