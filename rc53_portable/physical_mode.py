@@ -6,18 +6,56 @@ from detector import Tracker, Candidate
 
 
 class PhysicalDetector:
-    def __init__(self, anchors, roi=(250,270), search=(580,882), background=(450,550), ruler_positions=None, ruler_evidence=None):
+    def __init__(self, anchors, roi=(250,270), search=(580,882), background=(450,550), ruler_positions=None, ruler_evidence=None, roi_axis=None):
         a=np.asarray(sorted(anchors),float)
         if a.ndim!=2 or a.shape[1]!=2 or len(a)<2 or not np.isfinite(a).all() or not (np.diff(a[:,0])>0).all() or not (np.diff(a[:,1])<0).all() or not (a[:,1]==0).any():
             raise ValueError('Calibration requires unique increasing y, decreasing mm and explicit zero anchor')
         self.a=a; self.roi=roi; self.background=background; self.y=np.arange(*search); self.ref=None; self.tracker=Tracker(confirm_jumps=True)
         if roi[1]-roi[0]!=20 or not 0<=roi[0]<roi[1]<=540 or not 40<=search[0]<search[1]<=925 or not 0<=background[0]<background[1]<=960: raise ValueError('Invalid geometry')
+        self.roi_axis=roi_axis
+        yy=np.arange(960)
+        if roi_axis is not None:
+            slope=roi_axis['slope']; intercept=roi_axis['intercept']
+            if not np.isfinite([slope,intercept]).all() or abs(slope)>.25:
+                raise ValueError('Invalid inclined ROI')
+            starts=np.rint(intercept+slope*yy).astype(int)-10
+        else:
+            starts=np.full(960,roi[0],dtype=int)
+        self.roi_x=starts[:,None]+np.arange(20)
+        if self.roi_x.min()<0 or self.roi_x.max()>=540:
+            raise ValueError('ROI extends outside image')
+        self.ruler_positions=ruler_positions
+        self.ruler_evidence=ruler_evidence
         self.h=np.interp(self.y,a[:,0],a[:,1],left=np.nan,right=np.nan)
         self.motion=None
         if ruler_positions is not None:
             from ruler_stabilization import RulerStabilizer
             self.motion=RulerStabilizer(ruler_positions,a)
         self.zero=int(np.floor(a[a[:,1]==0,0][0]))
+
+    def profile(self,view,dx=0,dy=0):
+        xs=self.roi_x+dx
+        if xs.min()<0 or xs.max()>=view.shape[1]:
+            return None
+        ys=np.clip(np.arange(960)+dy,0,959)
+        return view[ys[:,None],xs].reshape(960,4,5,3).mean((2,3))
+
+    def roi_edges(self,y0,y1,dx=0,dy=0):
+        return [((int(self.roi_x[y0,k])+dx,y0+dy),
+                 (int(self.roi_x[y1,k])+dx,y1+dy)) for k in (0,-1)]
+
+    def height_guide(self,h,y,dx=0,dy=0):
+        # Display an iso-height guide through the measured position, not a
+        # claim that the actual wetting front is perfectly straight.
+        if self.ruler_positions is None or self.ruler_evidence is None:
+            return (0,int(round(y))+dy),(539,int(round(y))+dy)
+        xl,xr=self.ruler_positions
+        left=np.asarray(self.ruler_evidence['left'],float);right=np.asarray(self.ruler_evidence['right'],float)
+        yl=np.interp(h,left[::-1,1],left[::-1,0]);yr=np.interp(h,right[::-1,1],right[::-1,0])
+        m=(yr-yl)/(xr-xl)
+        center=(self.roi_axis['intercept']+self.roi_axis['slope']*y if self.roi_axis else sum(self.roi)/2)
+        return ((xl+dx,int(round(y+m*(xl-center)))+dy),
+                (xr+dx,int(round(y+m*(xr-center)))+dy))
 
     def candidates(self,p):
         if self.ref is None:
@@ -66,17 +104,17 @@ class PhysicalDetector:
     def measure(self,image,frame):
         view=cv2.resize(image,(540,960))
         motion=self.motion.estimate(view) if self.motion else (0,0,1.0)
-        if motion is None:
+        p=self.profile(view,*motion[:2]) if motion is not None else None
+        if p is None:
             _,_,boundary=self.tracker.step([])
             return dict(frame=frame,aligned_y=None,image_y=None,dx=None,dy=None,
                         geometry_score=None,score=0.,status='GEOMETRY_HOLD',
                         candidates=[],height_mm=None,boundary_mm=boundary,armed=self.tracker.armed)
         dx,dy,geometry_score=motion
-        ys=np.clip(np.arange(960)+dy,0,959)
-        p=view[ys,self.roi[0]+dx:self.roi[1]+dx].reshape(960,4,5,3).mean((2,3))
         cs=self.candidates(p)
         c,status,boundary=self.tracker.step(cs)
         return dict(frame=frame,aligned_y=c.y if c else None,image_y=c.y+dy if c else None,
                     dx=dx,dy=dy,geometry_score=geometry_score,score=c.score if c else 0.,
                     status=status,candidates=[(v.y,v.score) for v in cs],height_mm=c.h if c else None,
                     boundary_mm=boundary,armed=self.tracker.armed)
+
