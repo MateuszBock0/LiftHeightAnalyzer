@@ -14,13 +14,13 @@ def _count(stats,key):
         stats[key]=stats.get(key,0)+1
 
 
-def _minor_track(g, x, major, stats=None):
+def _minor_track(g, x, major, stats=None, weak=False):
     """Match the four 1 mm marks and the actual terminal mark, not the backing."""
     sig = g[:, x-3:x+4].mean(1)
-    p, props = find_peaks(sig, prominence=65, distance=4)
+    p, props = find_peaks(sig, prominence=45 if weak else 65, distance=4)
     prom = props["prominences"]
     step = (major[-1] - major[-2]) / 5
-    i5 = np.flatnonzero(abs(p-major[-1]) <= 4)
+    i5 = np.flatnonzero((abs(p-major[-1]) <= 4)&(prom>=65))
     if not len(i5):
         _count(stats,"missing_5mm_anchor")
         return None
@@ -35,12 +35,20 @@ def _minor_track(g, x, major, stats=None):
             return None
         i = ids[np.argmin(abs(p[ids]-expected))]
         found.append(p[i]); strength.append(prom[i])
+    if weak and sum(v>=65 for v in strength)<3:
+        _count(stats,"insufficient_strong_minor_marks")
+        return None
     fit = np.polyfit(np.arange(5), found, 1)
     if max(abs(np.polyval(fit, np.arange(5))-found)) > 1.25:
         _count(stats,"irregular_minor_spacing")
         return None
     expected = np.polyval(fit, 5)
-    ids = np.flatnonzero(abs(p-expected) <= 4.0)
+    ids = np.flatnonzero((abs(p-expected) <= 4.0)&(prom>=65))
+    if weak and not len(ids):
+        # Near the fluid interface the terminal engraving can be faint.
+        # Keep a much narrower search around the observed 1 mm sequence.
+        p, props = find_peaks(sig, prominence=15, distance=4)
+        ids = np.flatnonzero(abs(p-expected) <= 2.0)
     if not len(ids):
         _count(stats,"missing_terminal_zero")
         return None
@@ -51,12 +59,18 @@ def _minor_track(g, x, major, stats=None):
              np.array(found+[p[i]],float)) for i in ids]
 
 
-def _track(g, run, trace=None):
+def _coherent_arm(candidates):
+    """Require a full sequence to recur across neighbouring columns."""
+    return [c for c in candidates if len({q[1] for q in candidates
+            if abs(q[1]-c[1])<=3 and np.max(abs(q[2]-c[2]))<=2})>=3]
+
+
+def _track(g, run, trace=None, weak=False):
     center = int(np.median(run))
     options = []
     stats={} if trace is not None else None
     if trace is not None:
-        trace.update(strip_x=[int(run[0]),int(run[-1])],centre_x=center,
+        trace.update(terminal_mode="local_contrast_recovery" if weak else "strict",strip_x=[int(run[0]),int(run[-1])],centre_x=center,
                      major_columns=[],counts=stats,minor_counts={})
     for x in range(center-7, center+8):
         sig = g[:, x-8:x+9].mean(1)
@@ -79,9 +93,11 @@ def _track(g, run, trace=None):
                     ex = x+side*distance
                     if not 3 <= ex < g.shape[1]-3:
                         continue
-                    track = _minor_track(g, ex, major, trace["minor_counts"] if trace is not None else None)
+                    track = _minor_track(g, ex, major, trace["minor_counts"] if trace is not None else None,weak=weak)
                     if track is not None:
                         candidates.extend((score, ex, ys) for score,ys in track)
+                if weak:
+                    candidates=_coherent_arm(candidates)
                 if candidates:
                     edges.append(sorted(candidates,key=lambda a:a[0],reverse=True))
             if len(edges)!=2:
@@ -222,6 +238,18 @@ def axis_ruler_intersections(yl,yr,xl,xr,axis):
     return y
 
 
+def paired_rulers_consistent(yl,yr,xl,xr):
+    """Permit a small coherent image-space tilt, not isolated mismatched ticks."""
+    delta=np.asarray(yr)-np.asarray(yl)
+    if np.max(abs(delta))<=7:
+        return True
+    if np.max(abs(delta))>12 or xr-xl<100:
+        return False
+    h=np.array(list(range(75,5,-5))+list(range(5,-1,-1)),float)
+    predicted=np.polyval(np.polyfit(h,delta,2),h)
+    return bool(np.max(abs(delta-predicted))<=3.5 and np.max(abs(np.diff(delta)))<=4)
+
+
 def calibrate(image, diagnostics=None):
     trace=diagnostics if diagnostics is not None else {}
     trace.update(stage='reference_frame',normalized_size=[540,960],
@@ -229,7 +257,9 @@ def calibrate(image, diagnostics=None):
                                  major_gap_px=[33,70],major_gap_ratio=[.80,1.24],
                                  minor_prominence=65,minor_distance_px=4,minor_tolerance_px=3,
                                  minor_fit_residual_px=1.25,terminal_tolerance_px=4,
-                                 arm_disagreement_px=6,ruler_disagreement_px=7))
+                                 arm_disagreement_px=6,ruler_disagreement_px=7,
+                                 weak_minor_prominence=45,weak_terminal_prominence=15,
+                                 weak_terminal_tolerance_px=2,coherent_ruler_max_offset_px=12))
     if image is None or image.shape[:2] == (0,0):
         raise ValueError("Empty calibration frame")
     im=cv2.resize(image,(540,960))
@@ -258,13 +288,19 @@ def calibrate(image, diagnostics=None):
         try:
             results[side]=_track(g,max(candidates,key=len),evidence)
         except ValueError:
-            failed.append(side)
+            strict_evidence=evidence.copy()
+            evidence.clear()
+            try:
+                results[side]=_track(g,max(candidates,key=len),evidence,weak=True)
+            except ValueError:
+                failed.append(side)
+            evidence["strict_attempt"]=strict_evidence
     if failed:
         trace['failed_sides']=failed
         raise ValueError("Ruler sequence or terminal 1 mm marks not found")
     xl,yl=results['left'];xr,yr=results['right']
     trace.update(stage='ruler_pair',paired_tick_differences_px=abs(yl-yr).tolist())
-    if np.max(abs(yl-yr))>7:
+    if not paired_rulers_consistent(yl,yr,xl,xr):
         raise ValueError("Ruler disagreement")
     trace["stage"]="porous_roi_and_physical_anchors"
     # Calibrate the measuring strip at its actual horizontal position.
@@ -290,6 +326,8 @@ def calibrate(image, diagnostics=None):
             "background":[40,100],
             "ruler_positions":[int(xl),int(xr)],
             "ruler_evidence":{"left":[[float(v),float(h)] for v,h in zip(yl,heights)],
-                              "right":[[float(v),float(h)] for v,h in zip(yr,heights)]},
+                              "right":[[float(v),float(h)] for v,h in zip(yr,heights)],
+                              "terminal_modes":{side:trace["tracks"][side]["terminal_mode"] for side in ("left","right")},
+                              "pair_mode":"strict" if np.max(abs(yl-yr))<=7 else "coherent_image_offset"},
             "search":[max(40,int(np.ceil(y[0]))),min(925,int(np.floor(y[-1]))+1)]}
 
