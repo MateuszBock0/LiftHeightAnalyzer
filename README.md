@@ -1,6 +1,6 @@
 # Lift Height Analyzer
 
-## RC5.3.6 Windows portable (pre-release)
+## RC5.3.7 Windows portable (pre-release)
 
 Download the Windows portable ZIP from [Releases](https://github.com/MateuszBock0/LiftHeightAnalyzer/releases). Extract the entire archive and run `LiftHeightAnalyzer_RC53.exe` with its `_internal` folder beside it. The restored desktop interface uses **Select folder...**, **Start analysis**, live progress, analysis log and **Open results folder**. Select the parent containing experiment folders or use the included Experiments folder. No Python installation is required.
 
@@ -14,6 +14,9 @@ RC5.3.5 fits a reference-only inclined porous-copper centreline from repeated lo
 
 
 RC5.3.6 adds automatic failure evidence (reference frames, ruler candidate overlay, stage, per-ruler rejection counts, and a compact separate failures ZIP). Calibration thresholds and scientific measurement acceptance are unchanged.
+
+
+RC5.3.7 recovers faint measured terminal marks only after strict calibration fails. At least three of the four minor marks must retain the original contrast threshold, terminal candidates must be within 2 px of the observed minor sequence if below the strict prominence threshold, and the complete sequence must recur across neighbouring columns on both arms of each ruler. A coherent paired-ruler image offset up to 12 px is accepted only with smooth per-height correspondence; no zero is extrapolated. Calibration JSON and QA record the recovery and pair modes. Measurement tracking, exports, aggregation and the user interface remain unchanged.
 
 ## Legacy application instructions (RC5.2 and earlier)
 
