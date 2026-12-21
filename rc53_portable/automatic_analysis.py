@@ -49,6 +49,8 @@ def analyse_video(video, output, progress=lambda n:None, export_progress=lambda 
     qa=json.loads((out/"qa.json").read_text())
     qa["calibration_method"]="paired_major_and_terminal_minor_ticks"
     qa["automatic_new_recording_calibration"]=True
+    qa["terminal_modes"]=cfg["ruler_evidence"]["terminal_modes"]
+    qa["ruler_pair_mode"]=cfg["ruler_evidence"]["pair_mode"]
     qa["zero_validation"]="paired terminal ruler marks at expected 1 mm spacing; FLUID LEVEL identity follows the specified fixture, not OCR"
     (out/"qa_report.json").write_text(json.dumps(qa,indent=2),encoding="utf-8")
     from plot_style import plot_curves
