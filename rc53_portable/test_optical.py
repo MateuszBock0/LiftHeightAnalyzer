@@ -36,6 +36,15 @@ class OpticalTest(unittest.TestCase):
             self.assertAlmostEqual(cfg["anchors"][-1][0],zero,delta=2)
             self.assertLessEqual(cfg["search"][1]-1,cfg["anchors"][-1][0])
 
+    def test_glare_roi_is_recentered_with_calibrated_zero(self):
+        image,zero=fixture(118)
+        image[:,234:262]=(170,195,245)
+        cfg=calibrate(image)
+        self.assertGreaterEqual(cfg['roi'][0],262)
+        self.assertLessEqual(cfg['roi'][1],286)
+        self.assertAlmostEqual(cfg['anchors'][-1][0],zero,delta=2)
+        self.assertEqual(cfg['anchors'][-1][1],0)
+
     def test_missing_rulers(self):
         with self.assertRaises(ValueError):
             calibrate(np.full((960,540,3),130,np.uint8))
@@ -89,3 +98,4 @@ class OpticalTest(unittest.TestCase):
         self.assertEqual([r["height_mm"] for r in result if r["height_mm"] is not None],[1,1.1,1.2,1.3,1.4,1.5])
         self.assertIsNone(result[1]["height_mm"])
         self.assertEqual(result[1]["raw_height_mm"],5)
+
