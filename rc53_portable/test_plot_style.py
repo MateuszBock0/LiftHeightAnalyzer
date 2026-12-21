@@ -63,3 +63,21 @@ class PlotStyleTests(unittest.TestCase):
         x,y=segmented_plot_points(t,h)
         self.assertEqual(len(x),80)
         self.assertTrue(np.isfinite(x).all())
+
+    def test_average_sub_marker_gaps_connected_but_real_long_gap_preserved(self):
+        from plot_style import segmented_plot_points
+        t=np.arange(2697)/29.97
+        h=np.sqrt(t);h[300:315]=np.nan;h[1000:1100]=np.nan
+        x,y=segmented_plot_points(t,h,average=True)
+        self.assertEqual(np.isfinite(x).sum(),80)
+        self.assertEqual(np.isnan(x).sum(),1)
+        self.assertEqual(np.isnan(y).sum(),1)
+        np.testing.assert_array_equal(y[np.isfinite(y)],h[np.rint(x[np.isfinite(x)]*29.97).astype(int)])
+        self.assertEqual(np.isnan(segmented_plot_points(t,h)[0]).sum(),2)
+
+    def test_average_continuous_curve_has_no_artificial_break(self):
+        from plot_style import segmented_plot_points
+        t=np.arange(2697)/29.97
+        x,y=segmented_plot_points(t,np.sqrt(t),average=True)
+        self.assertEqual(len(x),80)
+        self.assertTrue(np.isfinite(x).all())

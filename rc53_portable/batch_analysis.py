@@ -165,16 +165,16 @@ def run_batch_analysis(root,log_callback=None,progress_callback=None):
                     for i in range(len(t)):
                         writer.writerow([t[i],m[i] if complete[i] else "",s[i] if complete[i] else "",c[i],len(runs)])
                 if complete.any():
-                    plot(dest/(folder.name+"_average.png"),[(group_name,t,m)])
+                    plot(dest/(folder.name+"_average.png"),[(group_name,t,m)],average=True)
                     averages.append((group_name,t,m))
                 else:
                     log(f"{group_name}: aggregation HOLD — no common valid observations")
         aggregations.append(aggregation)
     if averages:
-        plot(out/"all_folder_averages.png",averages)
+        plot(out/"all_folder_averages.png",averages,average=True)
     failed=sum(r["status"]!="COMPLETE_UNVALIDATED" for r in reports)
     failure_archive=out.with_name(out.name+"_failures.zip") if failed else None
-    (out/"summary.json").write_text(json.dumps(dict(version="2.0 RC5.3.8",failure_archive=failure_archive.name if failure_archive else None,validation="provisional",failed=failed,qa_review=sum(bool(r.get("qa_flags")) for r in reports if r["status"]!="ERROR"),discovered_recordings=total,videos=reports,aggregations=aggregations,average_policy="complete_case_fixed_cohort",plot_max_points=80,recovery_policy="conservative_whole_recording_chromatic_fallback"),indent=2),encoding="utf-8")
+    (out/"summary.json").write_text(json.dumps(dict(version="2.0 RC5.3.9",failure_archive=failure_archive.name if failure_archive else None,validation="provisional",failed=failed,qa_review=sum(bool(r.get("qa_flags")) for r in reports if r["status"]!="ERROR"),discovered_recordings=total,videos=reports,aggregations=aggregations,average_policy="complete_case_fixed_cohort",plot_max_points=80,average_plot_gap_policy="max_original_gap_threshold_or_one_marker_interval",recovery_policy="quality_first_whole_recording_chromatic_fallback"),indent=2),encoding="utf-8")
     if failure_archive:
         with zipfile.ZipFile(failure_archive,"w",zipfile.ZIP_DEFLATED) as z:
             z.write(out/"summary.json","summary.json")

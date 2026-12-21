@@ -15,3 +15,19 @@ class TestRecoverySelection(unittest.TestCase):
     def test_jump_not_selected(self):
         t=np.arange(300)/30;b=np.arange(300)*.04;a=b.copy();a[50:160]=np.nan;b[180:]+=5
         self.assertIn('RECOVERY_HAS_ABRUPT_ADVANCE',choose_chromatic(t,a,b)['reasons'])
+
+    def test_removing_abrupt_prioritised_with_small_coverage_gain(self):
+        t=np.arange(300)/30;b=np.arange(300)*.04
+        a=b.copy();a[150:200]-=3.;a[80:100]=np.nan
+        b[80:93]=np.nan
+        result=choose_chromatic(t,a,b)
+        self.assertTrue(result['use_chromatic'],result)
+        self.assertTrue(result['removes_abrupt_advance'])
+        self.assertEqual(result['coverage_gain_required'],0)
+
+    def test_removing_abrupt_does_not_allow_coverage_loss(self):
+        t=np.arange(300)/30;b=np.arange(300)*.04
+        a=b.copy();a[150:200]-=3.;a[80:100]=np.nan
+        b[80:93]=np.nan;b[220:235]=np.nan
+        result=choose_chromatic(t,a,b)
+        self.assertIn('INSUFFICIENT_COVERAGE_IMPROVEMENT',result['reasons'])
