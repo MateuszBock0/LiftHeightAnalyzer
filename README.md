@@ -1,12 +1,14 @@
 # Lift Height Analyzer
 
-## RC5.3.3 Windows portable (pre-release)
+## RC5.3.4 Windows portable (pre-release)
 
 Download the Windows portable ZIP from [Releases](https://github.com/MateuszBock0/LiftHeightAnalyzer/releases). Extract the entire archive and run `LiftHeightAnalyzer_RC53.exe` with its `_internal` folder beside it. The restored desktop interface uses **Select folder...**, **Start analysis**, live progress, analysis log and **Open results folder**. Select the parent containing experiment folders or use the included Experiments folder. No Python installation is required.
 
 RC5.3 automatically calibrates the specified two-ruler copper wick fixture, estimates ruler-relative translation, tracks the physical front and exports original observations, a nondecreasing retained subsequence, plots, diagnostic video and QA. Missing measurements are not filled. RC5.3.3 calculates folder averages only at common valid observation times across all recordings and displays up to 80 actual markers per curve. Full CSV files retain every frame. RC5.3.3 discovers nested experiment folders recursively, skips previous analysis output directories, preserves the relative output structure and warns about low coverage or long missing intervals. Plots break at long gaps and show the full available time base. See [RC5.3 user and regression documentation](rc53_portable/README.txt).
 
 RC5.3.1 passed the packaged Windows smoke tests; four original recordings (10,788 frames) passed source-level analysis and both video export checks. RC5.3.2 retains the same physical detector and has been replay-tested on those verified measurement outputs. Full Windows GUI video regression and independent scientific accuracy validation remain outstanding.
+
+RC5.3.4 adds reference-only glare-aware selection of the porous-copper measurement strip. The original strip is retained when it is already largely within the continuous darker copper core. The corrected strip is calibrated at its actual horizontal position. A private exported-video candidate replay recovered candidates in 1685 of 1686 previously missing frames, but is not a full original-video regression. Scientific validation remains provisional.
 
 ## Legacy application instructions (RC5.2 and earlier)
 
