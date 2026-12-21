@@ -37,14 +37,14 @@ def resolve_calibration(video, diagnostic_dir=None):
                 error.add_note("Failure diagnostics: "+str(diagnostic_error))
         raise
 
-def analyse_video(video, output, progress=lambda n:None, export_progress=lambda n:None):
+def analyse_video(video, output, progress=lambda n:None, export_progress=lambda n:None, experimental_recovery=True, recovery_progress=lambda n:None):
     import tempfile
     out=Path(output)
     cfg=resolve_calibration(video,out)
     with tempfile.TemporaryDirectory() as tmp:
         path=Path(tmp)/"calibration.json"
         path.write_text(json.dumps(cfg),encoding="utf-8")
-        rows=analyse(video,path,out,progress,export_progress)
+        rows=analyse(video,path,out,progress,export_progress,experimental_recovery=experimental_recovery,recovery_progress=recovery_progress)
     (out/"calibration.json").write_text(json.dumps(cfg,indent=2),encoding="utf-8")
     qa=json.loads((out/"qa.json").read_text())
     qa["calibration_method"]="paired_major_and_terminal_minor_ticks"

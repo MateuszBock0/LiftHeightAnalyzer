@@ -54,7 +54,7 @@ class LiftHeightAnalyzerApp:
         )
 
         self.build_ui()
-        self.root.title("Lift Height Analyzer v2.0 RC5.3.7")
+        self.root.title("Lift Height Analyzer v2.0 RC5.3.8")
 
         self.root.after(
             100,

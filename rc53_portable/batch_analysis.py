@@ -9,7 +9,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 from automatic_analysis import analyse_video
-from plot_style import plot_curves as plot, gap_limit_seconds
+from plot_style import plot_curves as plot
+from measurement_qa import measurement_quality
 
 
 def videos(folder):
@@ -29,30 +30,6 @@ def experiment_groups(root):
         if found:
             groups.append((folder,found))
     return groups
-
-
-def measurement_quality(t,h):
-    """Informational QA only; never change accepted observations."""
-    valid=np.isfinite(h)
-    total=len(h)
-    count=int(valid.sum())
-    runs=np.diff(np.r_[False,~valid,False].astype(np.int8))
-    starts=np.flatnonzero(runs==1);ends=np.flatnonzero(runs==-1)
-    longest=int(max(ends-starts,default=0))
-    dt=float(np.median(np.diff(t))) if len(t)>1 else 0.
-    gap_seconds=longest*dt
-    flags=[]
-    if (count/total if total else 0.)<.80:
-        flags.append("LOW_COVERAGE")
-    # Include missing leading/trailing frames in the recording-quality audit.
-    if gap_seconds>gap_limit_seconds(t):
-        flags.append("LONG_MISSING_INTERVAL")
-    return dict(coverage_fraction=count/total if total else 0.,longest_missing_frames=longest,
-                longest_missing_seconds=gap_seconds,
-                first_valid_time_s=float(t[valid][0]) if count else None,
-                last_valid_time_s=float(t[valid][-1]) if count else None,
-                qa_flags=flags)
-
 
 
 def average_runs(runs):
@@ -121,13 +98,20 @@ def run_batch_analysis(root,log_callback=None,progress_callback=None):
                 cap=cv2.VideoCapture(str(video))
                 try: n=int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
                 finally: cap.release()
-                rows=analyse_video(video,work,lambda k:update(5+60*min(k/max(1,n),1),"Measuring frames"),
-                                   export_progress=lambda k:update(65+30*min(k/max(1,n),1),"Rendering diagnostic video"))
+                rows=analyse_video(video,work,lambda k:update(5+40*min(k/max(1,n),1),"Measuring frames"),
+                                   export_progress=lambda k:update(65+30*min(k/max(1,n),1),"Rendering diagnostic video"),
+                                   recovery_progress=lambda k:update(45+20*min(k/max(1,n),1),"Chromatic recovery"))
                 t=np.array([r["time_s"] for r in rows],dtype=float)
                 h=np.array([np.nan if r["height_mm"] is None else r["height_mm"] for r in rows],dtype=float)
                 valid=int(np.isfinite(h).sum())
                 quality=measurement_quality(t,h)
                 report.update(quality)
+                qa_file=work/"qa_report.json"
+                if qa_file.is_file():
+                    recovery=json.loads(qa_file.read_text(encoding="utf-8")).get("recovery",{})
+                    report["recovery"]=recovery
+                    if recovery.get("attempted"):
+                        log(f"Recovery {video.name}: {recovery['selected']} selected; "+(", ".join(recovery.get("reasons",[])) or "quality checks passed"))
                 if not valid:
                     raise ValueError("No valid measurements; diagnostic files retained")
                 runs.append((video.name,t,h))
@@ -190,7 +174,7 @@ def run_batch_analysis(root,log_callback=None,progress_callback=None):
         plot(out/"all_folder_averages.png",averages)
     failed=sum(r["status"]!="COMPLETE_UNVALIDATED" for r in reports)
     failure_archive=out.with_name(out.name+"_failures.zip") if failed else None
-    (out/"summary.json").write_text(json.dumps(dict(version="2.0 RC5.3.7",failure_archive=failure_archive.name if failure_archive else None,validation="provisional",failed=failed,qa_review=sum(bool(r.get("qa_flags")) for r in reports if r["status"]!="ERROR"),discovered_recordings=total,videos=reports,aggregations=aggregations,average_policy="complete_case_fixed_cohort",plot_max_points=80),indent=2),encoding="utf-8")
+    (out/"summary.json").write_text(json.dumps(dict(version="2.0 RC5.3.8",failure_archive=failure_archive.name if failure_archive else None,validation="provisional",failed=failed,qa_review=sum(bool(r.get("qa_flags")) for r in reports if r["status"]!="ERROR"),discovered_recordings=total,videos=reports,aggregations=aggregations,average_policy="complete_case_fixed_cohort",plot_max_points=80,recovery_policy="conservative_whole_recording_chromatic_fallback"),indent=2),encoding="utf-8")
     if failure_archive:
         with zipfile.ZipFile(failure_archive,"w",zipfile.ZIP_DEFLATED) as z:
             z.write(out/"summary.json","summary.json")

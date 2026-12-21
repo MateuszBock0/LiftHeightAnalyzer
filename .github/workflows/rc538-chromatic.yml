@@ -1,0 +1,110 @@
+name: RC5.3.8 validated Windows pre-release
+on:
+  push:
+    branches: [integration/rc538-chromatic-stage]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: rc53_portable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install FFmpeg
+        shell: pwsh
+        run: |
+          choco install ffmpeg --version=7.1.1 -y --no-progress
+          $bin = Get-ChildItem "$env:ChocolateyInstall/lib/ffmpeg/tools" -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+          if (!$bin) { throw 'FFmpeg missing' }
+          New-Item -ItemType Directory -Force tools
+          Copy-Item "$($bin.DirectoryName)/ffmpeg.exe" tools/
+          Copy-Item "$($bin.DirectoryName)/ffprobe.exe" tools/
+          & tools/ffmpeg.exe -version
+          & tools/ffprobe.exe -version
+          Get-ChildItem "$env:ChocolateyInstall/lib/ffmpeg/tools" -Recurse -File | Where-Object { $_.Name -match '^(LICENSE|COPYING)' } | Copy-Item -Destination tools/
+      - name: Test source
+        run: |
+          python -m pip install -r requirements.txt
+          python -m unittest discover -v
+      - name: Build
+        shell: cmd
+        run: build_windows.bat
+      - name: Verify bundled executables
+        shell: pwsh
+        run: |
+          $root = 'dist/LiftHeightAnalyzer_RC53'
+          if (!(Test-Path "$root/LiftHeightAnalyzer_RC53.exe")) { throw 'Missing app' }
+          & "$root/_internal/tools/ffmpeg.exe" -version
+          if ($LASTEXITCODE) { throw 'FFmpeg failed' }
+          & "$root/_internal/tools/ffprobe.exe" -version
+          if ($LASTEXITCODE) { throw 'FFprobe failed' }
+          New-Item -ItemType Directory -Force "$root/Experiments"
+          Copy-Item tools/*LICENSE* "$root/" -ErrorAction SilentlyContinue
+      - name: Run packaged application smoke test
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path 'dist/LiftHeightAnalyzer_RC53/LiftHeightAnalyzer_RC53.exe'
+          $p = Start-Process -FilePath $exe -ArgumentList '--self-test' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Packaged application smoke test failed: $($p.ExitCode)" }
+      - name: Run packaged desktop GUI smoke test
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path 'dist/LiftHeightAnalyzer_RC53/LiftHeightAnalyzer_RC53.exe'
+          $p = Start-Process -FilePath $exe -ArgumentList '--gui-self-test' -PassThru
+          if (!$p.WaitForExit(60000)) { $p.Kill(); throw 'Desktop GUI smoke timed out' }
+          if ($p.ExitCode -ne 0) { throw "Desktop GUI smoke failed: $($p.ExitCode)" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LiftHeightAnalyzer_RC53_Windows_Portable
+          path: rc53_portable/dist/LiftHeightAnalyzer_RC53/
+          if-no-files-found: error
+
+  linux-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg libgl1
+          cd rc53_portable
+          python -m pip install -r requirements.txt
+          python -m unittest discover -v
+  publish:
+    needs: [build, linux-tests]
+    if: github.ref == 'refs/heads/integration/rc538-chromatic-stage'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Verify and publish tested portable artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=v2.0.0-rc.5.3.8
+          archive=LiftHeightAnalyzer_v2.0_RC5.3.8_Windows.zip
+          artifact=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/artifacts" --jq '.artifacts[] | select(.name=="LiftHeightAnalyzer_RC53_Windows_Portable" and .expired==false) | .id')
+          test -n "$artifact"
+          gh api "repos/$GH_REPO/actions/artifacts/$artifact/zip" > "$archive"
+          unzip -tq "$archive"
+          unzip -Z1 "$archive" > archive-files.txt
+          grep -Fx 'LiftHeightAnalyzer_RC53.exe' archive-files.txt
+          grep -Fx '_internal/tools/ffmpeg.exe' archive-files.txt
+          grep -Fx '_internal/tools/ffprobe.exe' archive-files.txt
+          sha256sum "$archive" > "$archive.sha256"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to replace it."
+            exit 1
+          fi
+          gh release create "$tag" "$archive" "$archive.sha256" --target "$GITHUB_SHA" --prerelease --title "LiftHeightAnalyzer v2.0 RC5.3.8" --notes "Automatic conservative chromatic recovery, raw and validated candidate exports, quality metrics, preserved GUI and physical calibration. Source tests and Windows package smoke tests passed. Experimental video profile replay is not independent scientific validation. No experimental footage included."

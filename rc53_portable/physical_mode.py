@@ -6,7 +6,7 @@ from detector import Tracker, Candidate
 
 
 class PhysicalDetector:
-    def __init__(self, anchors, roi=(250,270), search=(580,882), background=(450,550), ruler_positions=None, ruler_evidence=None, roi_axis=None):
+    def __init__(self, anchors, roi=(250,270), search=(580,882), background=(450,550), ruler_positions=None, ruler_evidence=None, roi_axis=None, candidate_mode="brightness"):
         a=np.asarray(sorted(anchors),float)
         if a.ndim!=2 or a.shape[1]!=2 or len(a)<2 or not np.isfinite(a).all() or not (np.diff(a[:,0])>0).all() or not (np.diff(a[:,1])<0).all() or not (a[:,1]==0).any():
             raise ValueError('Calibration requires unique increasing y, decreasing mm and explicit zero anchor')
@@ -32,13 +32,21 @@ class PhysicalDetector:
             from ruler_stabilization import RulerStabilizer
             self.motion=RulerStabilizer(ruler_positions,a)
         self.zero=int(np.floor(a[a[:,1]==0,0][0]))
+        if candidate_mode not in ("brightness","chromatic"):
+            raise ValueError("Invalid candidate mode")
+        self.candidate_mode=candidate_mode
+        self.chromatic=None
+        if candidate_mode=="chromatic":
+            from chromatic_front import ChromaticFront
+            self.chromatic=ChromaticFront(a,search,background)
 
     def profile(self,view,dx=0,dy=0):
         xs=self.roi_x+dx
         if xs.min()<0 or xs.max()>=view.shape[1]:
             return None
         ys=np.clip(np.arange(960)+dy,0,959)
-        return view[ys[:,None],xs].reshape(960,4,5,3).mean((2,3))
+        strip=view[ys[:,None],xs].reshape(960,4,5,3)
+        return strip.mean(2) if self.chromatic is not None else strip.mean((2,3))
 
     def roi_edges(self,y0,y1,dx=0,dy=0):
         return [((int(self.roi_x[y0,k])+dx,y0+dy),
@@ -58,6 +66,8 @@ class PhysicalDetector:
                 (xr+dx,int(round(y+m*(xr-center)))+dy))
 
     def candidates(self,p):
+        if self.chromatic is not None:
+            return self.chromatic.candidates(p)
         if self.ref is None:
             self.ref=p.copy()
         a=gaussian_filter1d(p-self.ref,2,axis=0)

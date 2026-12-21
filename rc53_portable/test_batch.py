@@ -18,7 +18,7 @@ class BatchTest(unittest.TestCase):
             for name in ("A/ok.mp4","A/IGNORE_me.mp4","B/bad.MP4","_analysis_previous/diagnostic.mp4"):
                 (root/name).touch()
             self.assertEqual([p.name for _,files in experiment_groups(root) for p in files],["ok.mp4","bad.MP4"])
-            def fake(video,out,progress,export_progress):
+            def fake(video,out,progress,export_progress,recovery_progress=None):
                 out.mkdir()
                 if video.stem=="bad":
                     raise ValueError("fixture failure")
@@ -65,7 +65,7 @@ class BatchTest(unittest.TestCase):
             root=Path(tmp)
             (root/"ok.mp4").touch()
             (root/"bad.mp4").touch()
-            def fake(video,out,progress,export_progress):
+            def fake(video,out,progress,export_progress,recovery_progress=None):
                 out.mkdir()
                 if video.stem=="bad":
                     raise ValueError("fixture failure")
@@ -99,7 +99,7 @@ class BatchTest(unittest.TestCase):
             found={p.relative_to(root).as_posix():len(v) for p,v in experiment_groups(root)}
             self.assertEqual(found,names)
             self.assertEqual(sum(found.values()),17)
-            def fake(video,out,progress,export_progress):
+            def fake(video,out,progress,export_progress,recovery_progress=None):
                 out.mkdir()
                 (out/"results_validated.csv").write_text("frame,height_mm\n0,1\n")
                 return [{"time_s":0.0,"height_mm":1.0},{"time_s":0.1,"height_mm":2.0}]
@@ -117,7 +117,7 @@ class BatchTest(unittest.TestCase):
             root=Path(tmp)
             for rel in ("A","A/run","B/run"):
                 p=root/rel;p.mkdir(parents=True,exist_ok=True);(p/"run.mp4").touch()
-            def fake(video,out,progress,export_progress):
+            def fake(video,out,progress,export_progress,recovery_progress=None):
                 out.mkdir()
                 return [{"time_s":0.0,"height_mm":1.0}]
             with patch("batch_analysis.analyse_video",side_effect=fake):

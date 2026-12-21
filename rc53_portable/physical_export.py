@@ -69,7 +69,7 @@ def _diagnostic(video,out,d,rows,fps,progress=lambda n:None):
             simple.release()
 
 
-def analyse(video, calibration, output, progress=lambda n:None, export_progress=lambda n:None):
+def analyse(video, calibration, output, progress=lambda n:None, export_progress=lambda n:None, experimental_recovery=True, recovery_progress=lambda n:None):
     cfg=json.loads(Path(calibration).read_text()); expected=cfg.pop('video_sha256')
     with Path(video).open('rb') as stream:
         digest=hashlib.file_digest(stream,'sha256').hexdigest()
@@ -87,12 +87,50 @@ def analyse(video, calibration, output, progress=lambda n:None, export_progress=
             r=d.measure(img,len(raw));r['time_s']=len(raw)/fps;raw.append(r)
             if len(raw)%30==0:
                 progress(len(raw))
+        if raw: progress(len(raw))
         if not raw or (total>0 and len(raw)!=total):
             raise RuntimeError('Incomplete decode')
     finally:
         cap.release()
-    _write_csv(out/'results.csv',raw)
     rows=validate_rows(raw)
+    recovery=dict(enabled=bool(experimental_recovery),selected="brightness",attempted=False)
+    if experimental_recovery:
+        from measurement_qa import measurement_quality
+        from recovery_selection import choose_chromatic
+        t=np.array([r['time_s'] for r in rows],float)
+        h=np.array([r['height_mm'] if r['height_mm'] is not None else np.nan for r in rows])
+        q=measurement_quality(t,h)
+        if set(q['qa_flags']) & {'ABRUPT_ADVANCE_REVIEW','LOW_COVERAGE'}:
+            recovery['attempted']=True
+            candidate_detector=PhysicalDetector(**cfg,candidate_mode="chromatic")
+            alt=[]
+            recovery_progress(0)
+            cap=cv2.VideoCapture(str(video))
+            try:
+                for base in raw:
+                    ok,img=cap.read()
+                    if not ok:
+                        raise RuntimeError("Incomplete chromatic recovery decode")
+                    r=candidate_detector.measure(img,base['frame'])
+                    r['time_s']=base['time_s'];alt.append(r)
+                    if len(alt)%30==0 or len(alt)==len(raw):
+                        recovery_progress(len(alt))
+                if cap.read()[0]:
+                    raise RuntimeError("Chromatic recovery frame count differs")
+            finally:
+                cap.release()
+            alt_rows=validate_rows(alt)
+            alt_h=np.array([r['height_mm'] if r['height_mm'] is not None else np.nan for r in alt_rows])
+            selection=choose_chromatic(t,h,alt_h)
+            recovery.update(selection)
+            _write_csv(out/'results_brightness.csv',raw)
+            _write_csv(out/'results_brightness_validated.csv',rows)
+            _write_csv(out/'results_chromatic.csv',alt)
+            _write_csv(out/'results_chromatic_validated.csv',alt_rows)
+            if selection['use_chromatic']:
+                d,raw,rows=candidate_detector,alt,alt_rows
+                recovery['selected']='chromatic'
+    _write_csv(out/'results.csv',raw)
     _write_csv(out/'results_validated.csv',rows)
     _diagnostic(video,out,d,rows,fps,export_progress)
     valid=[r for r in rows if r['height_mm'] is not None]
@@ -112,7 +150,7 @@ def analyse(video, calibration, output, progress=lambda n:None, export_progress=
             final_height_mm=valid[-1]['height_mm'] if valid else None,
             monotonic=all(a['height_mm']<=b['height_mm'] for a,b in zip(valid,valid[1:])),
             postprocess_policy='isolated excursions then longest nondecreasing observed subsequence; no replacements',
-            synthesized_measurements=0)
+            synthesized_measurements=0,recovery=recovery)
     (out/'qa.json').write_text(json.dumps(qa,indent=2),encoding='utf-8')
     return rows
 
