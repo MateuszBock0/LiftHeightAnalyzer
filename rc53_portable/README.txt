@@ -1,4 +1,4 @@
-LiftHeightAnalyzer RC5.3.2 — automatic physical measurement
+LiftHeightAnalyzer RC5.3.3 — automatic physical measurement
 
 Run from this directory: python app.py
 Windows portable: extract the entire ZIP and run LiftHeightAnalyzer_RC53.exe.
@@ -6,7 +6,9 @@ Windows portable: extract the entire ZIP and run LiftHeightAnalyzer_RC53.exe.
 Automatic workflow:
 1. Put recordings in Experiments/<configuration>/ or select a parent folder.
    Click Start analysis. MP4 files containing 'ignore' are skipped. A folder
-   containing MP4s directly also works. No profile, manual front selection,
+   containing MP4s directly also works. Discovery is recursive; each folder
+   with its own MP4s is an independent group. Nested folder paths are preserved.
+   Directories starting with _analysis are excluded, at every depth. No profile, manual front selection,
    calibration JSON or additional file is needed.
 2. Calibration identifies the two graduated rulers and the central copper
    wick. For this fixture, 15 major marks (75 to 5 mm) and five terminal
@@ -34,13 +36,27 @@ with per-experiment and per-recording folders plus a ZIP archive:
 - results.csv: raw frame-level optical decisions and candidates.
 - results_validated.csv: final accepted or missing heights, original values
   and coordinates, status, rejection reasons and motion estimates.
-- trajectory.png: up to 80 actual accepted observations, connected visually by\n  straight lines; the full CSV retains every frame and every missing value.
+- trajectory.png: up to 80 actual accepted observations, connected visually by
+  straight lines; the full CSV retains every frame and every missing value.
 - diagnostic.mp4: final per-frame decisions, including green accepted
   front, red excluded raw front, cyan zero and orange lower boundary.
 - simple.mp4: accepted front only; ten diagnostic PNG snapshots.
 - Per-experiment comparison and average CSV/plots (matching time bases only),
-  overall folder averages, summary.json and ZIP archive. The average is\n  calculated only at times when every recording in the folder has an accepted\n  observation. The common duration is limited by the shortest recording.\n  CSV records the number of available observations even when mean/std are\n  blank. Failed recordings or mismatched time bases prevent folder averaging.\n  Charts use up to 80 actual points per curve (including first and last),\n  connected for display only, with comma-separated units and no chart title.\n  Sampling and lines do not change the full-resolution measurement CSV.
+  overall folder averages, summary.json and ZIP archive. The average is
+  calculated only at times when every recording in the folder has an accepted
+  observation. The common duration is limited by the shortest recording.
+  CSV records the number of available observations even when mean/std are
+  blank. Failed recordings or mismatched time bases prevent folder averaging.
+  Charts use up to 80 actual points per curve (including first and last),
+  connected for display only, with comma-separated units and no chart title.
+  Lines are broken when consecutive actual observations are separated by
+  more than max(0.25 s, three frame intervals). Axes show the full available
+  time base, not only the accepted observations. Sampling and lines do not
+  change the full-resolution measurement CSV.
 - qa.json / qa_report.json: counts, missing intervals and provenance.
+- Batch summary and GUI report QA review for coverage below 80% or a long
+  missing interval; these are informational heuristics, not scientific
+  acceptance criteria, and do not alter measured values.
 
 Limits:
 - Supported geometry is the two-ruler copper wick fixture with 1 mm marks.
