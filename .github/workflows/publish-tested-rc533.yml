@@ -1,0 +1,57 @@
+name: Publish tested RC5.3.3 Windows pre-release
+on:
+  push:
+    branches: [release/rc533-publish]
+    paths: ['.github/workflows/publish-tested-rc533.yml']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: publish-rc533
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/release/rc533-publish'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TESTED_SHA: 'b73814a634c808173b1492f324ddf4456b5b7db7'
+      RUN_ID: '50756325185'
+      ARTIFACT_ID: '17418661847'
+      TAG: 'v2.0.0-rc.5.3.3'
+    steps:
+      - name: Verify tested build and download exact artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID" | jq -e --arg sha "$TESTED_SHA" '.status == "completed" and .conclusion == "success" and .head_sha == $sha'
+          gh api "repos/$GH_REPO/actions/runs/50756325166" | jq -e --arg sha "$TESTED_SHA" '.status == "completed" and .conclusion == "success" and .head_sha == $sha'
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID" | jq -e --arg sha "$TESTED_SHA" --argjson run "$RUN_ID" '.expired == false and .name == "LiftHeightAnalyzer_RC53_Windows_Portable" and .workflow_run.id == $run and .workflow_run.head_sha == $sha and .digest == "sha256:4006fd754d47810f430b924f56e309710f426194a777e00f010d87740638f8c3"'
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID/zip" > LiftHeightAnalyzer_v2.0_RC5.3.3_Windows.zip
+          echo "4006fd754d47810f430b924f56e309710f426194a777e00f010d87740638f8c3  LiftHeightAnalyzer_v2.0_RC5.3.3_Windows.zip" | sha256sum --check
+          unzip -tq LiftHeightAnalyzer_v2.0_RC5.3.3_Windows.zip
+      - name: Publish pre-release at the tested commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite." >&2
+            exit 1
+          fi
+          cat > notes.md <<'EOF'
+          Windows Portable RC5.3.3 — unchanged RC5.3 physical detector and original desktop GUI.
+
+          - Recursively discover nested experiment groups, preserving paths and excluding previous analysis directories.
+          - Break plots across long gaps, retain up to 80 real markers and show the full available time base.
+          - Informational QA flags for low coverage and long missing intervals; no fabricated measurements or changes to detector acceptance.
+
+          Tests: Linux integration and Windows source tests, portable build, packaged logic and desktop GUI smoke passed. Mocked batch regression covers the reported tree of 17 recording files in seven groups. Four previously independently verified recording outputs (10,788 frames) were replayed for aggregation and plots, without re-running the detector. The defective Vert20sIV recording has not been supplied for diagnosis. Scientific validation remains provisional.
+
+          Extract the complete ZIP and run LiftHeightAnalyzer_RC53.exe. Use the included Experiments folder or Select folder, then Start analysis. Keep the _internal folder beside the executable.
+          
+          Tested code: b73814a634c808173b1492f324ddf4456b5b7db7. No experimental footage is included. This is a pre-release; the earlier releases are unchanged.
+          EOF
+          gh release create "$TAG" --target "$TESTED_SHA" --title "LiftHeightAnalyzer v2.0 RC5.3.3 — Recursive batch discovery and QA" --prerelease --notes-file notes.md LiftHeightAnalyzer_v2.0_RC5.3.3_Windows.zip
+          gh release view "$TAG" --json isPrerelease,isDraft,assets,tagName,url | jq -e '.isPrerelease and (.isDraft | not) and (.assets | any(.name == "LiftHeightAnalyzer_v2.0_RC5.3.3_Windows.zip" and .size == 184667127))'
