@@ -1,7 +1,7 @@
 name: RC5.3.9 validated Windows pre-release
 on:
   push:
-    branches: [integration/integration/rc539-plot-quality]
+    branches: [integration/rc539-plot-quality]
   workflow_dispatch:
 permissions:
   contents: read
@@ -80,7 +80,7 @@ jobs:
           python -m unittest discover -v
   publish:
     needs: [build, linux-tests]
-    if: github.ref == 'refs/heads/integration/integration/rc539-plot-quality'
+    if: github.ref == 'refs/heads/integration/rc539-plot-quality'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -107,4 +107,4 @@ jobs:
             echo "Release already exists; refusing to replace it."
             exit 1
           fi
-          gh release create "$tag" "$archive" "$archive.sha256" --target "$GITHUB_SHA" --prerelease --title "LiftHeightAnalyzer v2.0 RC5.3.9" --notes "Quality-first chromatic recovery and connected average curves at the 80-marker display resolution; long gaps remain visible. CSV and measurement QA unchanged. Preserved GUI and physical calibration. Source tests and Windows package smoke tests passed. Experimental video profile replay is not independent scientific validation. No experimental footage included."
+          gh release create "$tag" "$archive" "$archive.sha256" --target "$GITHUB_SHA" --prerelease --title "LiftHeightAnalyzer v2.0 RC5.3.9" --notes "Quality-first chromatic recovery and connected average curves at the 80-marker display resolution; long gaps remain visible. Average CSV policy and measurement QA unchanged. Preserved GUI and physical calibration. Source tests and Windows package smoke tests passed. Experimental video profile replay is not independent scientific validation. No experimental footage included."
