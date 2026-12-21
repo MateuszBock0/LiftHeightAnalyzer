@@ -36,15 +36,10 @@ def analyse_video(video, output, progress=lambda n:None, export_progress=lambda 
     qa["automatic_new_recording_calibration"]=True
     qa["zero_validation"]="paired terminal ruler marks at expected 1 mm spacing; FLUID LEVEL identity follows the specified fixture, not OCR"
     (out/"qa_report.json").write_text(json.dumps(qa,indent=2),encoding="utf-8")
-    import matplotlib
-    matplotlib.use("Agg")
-    from matplotlib import pyplot as plt
-    fig,ax=plt.subplots()
-    ax.plot([r["time_s"] for r in rows],[np.nan if r["height_mm"] is None else r["height_mm"] for r in rows])
-    ax.set(xlabel="Time [s]",ylabel="Capillary rise [mm]")
-    ax.grid(True)
-    fig.savefig(out/"trajectory.png",dpi=180)
-    plt.close(fig)
+    from plot_style import plot_curves
+    plot_curves(out/"trajectory.png",[(Path(video).stem,
+        [r["time_s"] for r in rows],
+        [np.nan if r["height_mm"] is None else r["height_mm"] for r in rows])])
     cap=cv2.VideoCapture(str(video))
     try: ok,frame=cap.read()
     finally: cap.release()
@@ -57,4 +52,5 @@ def analyse_video(video, output, progress=lambda n:None, export_progress=lambda 
     if not cv2.imwrite(str(out/"calibration_overlay.png"),frame):
         raise RuntimeError("Cannot save calibration overlay")
     return rows
+
 
