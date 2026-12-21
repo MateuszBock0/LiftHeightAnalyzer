@@ -1,4 +1,4 @@
-LiftHeightAnalyzer RC5.3.3 — automatic physical measurement
+LiftHeightAnalyzer RC5.3.4 — automatic physical measurement
 
 Run from this directory: python app.py
 Windows portable: extract the entire ZIP and run LiftHeightAnalyzer_RC53.exe.
@@ -15,6 +15,9 @@ Automatic workflow:
    positions (4 to 0 mm) establish a piecewise-linear physical scale.
    The 0 mm mark corresponds to FLUID LEVEL on the specified fixture.
    This fixture identity is assumed; the label is not read by OCR.
+   The measurement strip is moved away from reflective copper edges only
+   when a continuous darker copper core supports the shift. Working strips
+   are retained; ruler anchors are evaluated at the new strip position.
 3. Independent ruler patches estimate per-frame translation; uncertain
    geometry is reported as GEOMETRY_HOLD. Optical edge candidates use
    per-frame dry/wet contrast, local illumination and cross-strip agreement.
