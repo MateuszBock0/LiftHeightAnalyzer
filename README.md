@@ -1,6 +1,6 @@
 # Lift Height Analyzer
 
-## RC5.3.4 Windows portable (pre-release)
+## RC5.3.5 Windows portable (pre-release)
 
 Download the Windows portable ZIP from [Releases](https://github.com/MateuszBock0/LiftHeightAnalyzer/releases). Extract the entire archive and run `LiftHeightAnalyzer_RC53.exe` with its `_internal` folder beside it. The restored desktop interface uses **Select folder...**, **Start analysis**, live progress, analysis log and **Open results folder**. Select the parent containing experiment folders or use the included Experiments folder. No Python installation is required.
 
@@ -9,6 +9,8 @@ RC5.3 automatically calibrates the specified two-ruler copper wick fixture, esti
 RC5.3.1 passed the packaged Windows smoke tests; four original recordings (10,788 frames) passed source-level analysis and both video export checks. RC5.3.2 retains the same physical detector and has been replay-tested on those verified measurement outputs. Full Windows GUI video regression and independent scientific accuracy validation remain outstanding.
 
 RC5.3.4 adds reference-only glare-aware selection of the porous-copper measurement strip. The original strip is retained when it is already largely within the continuous darker copper core. The corrected strip is calibrated at its actual horizontal position. A private exported-video candidate replay recovered candidates in 1685 of 1686 previously missing frames, but is not a full original-video regression. Scientific validation remains provisional.
+
+RC5.3.5 fits a reference-only inclined porous-copper centreline from repeated local cross sections. Height anchors intersect the axis with paired ruler tick lines; optical sampling follows the axis and recorded translation. A weak fit or negligible drift retains the fixed ROI. Diagnostic height guides are representative iso-height lines, not a reconstruction of the physical front shape. Four original-video profile/tracker replays (10,788 frames, recorded translations and FFmpeg resizing) retained 10,151 measurements versus 10,129 with the fixed ROI; final heights differed by at most 0.19 mm. The defective video's exported missing-frame candidate replay is not a full original-video validation.
 
 ## Legacy application instructions (RC5.2 and earlier)
 
