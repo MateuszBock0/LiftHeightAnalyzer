@@ -1,0 +1,59 @@
+name: Publish tested RC5.3.4 Windows pre-release
+on:
+  push:
+    branches: [release/rc534-publish]
+    paths: ['.github/workflows/publish-tested-rc534.yml']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: publish-rc534
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/release/rc534-publish'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TESTED_SHA: 'cad83175036591262551c9e5aab47289f4e17993'
+      RUN_ID: '50759277926'
+      ARTIFACT_ID: '17420036311'
+      TAG: 'v2.0.0-rc.5.3.4'
+    steps:
+      - name: Verify tested build and download exact artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID" | jq -e --arg sha "$TESTED_SHA" '.status == "completed" and .conclusion == "success" and .head_sha == $sha'
+          gh api "repos/$GH_REPO/actions/runs/50759277821" | jq -e --arg sha "$TESTED_SHA" '.status == "completed" and .conclusion == "success" and .head_sha == $sha'
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID" | jq -e --arg sha "$TESTED_SHA" --argjson run "$RUN_ID" '.expired == false and .name == "LiftHeightAnalyzer_RC53_Windows_Portable" and .workflow_run.id == $run and .workflow_run.head_sha == $sha and .digest == "sha256:75bd192699b05eb9205b4f8f7188042725b7bea1263c3f737c0edb643cf5216c"'
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID/zip" > LiftHeightAnalyzer_v2.0_RC5.3.4_Windows.zip
+          echo "75bd192699b05eb9205b4f8f7188042725b7bea1263c3f737c0edb643cf5216c  LiftHeightAnalyzer_v2.0_RC5.3.4_Windows.zip" | sha256sum --check
+          unzip -tq LiftHeightAnalyzer_v2.0_RC5.3.4_Windows.zip
+      - name: Publish pre-release at the tested commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite." >&2
+            exit 1
+          fi
+          cat > notes.md <<'EOF'
+          Windows Portable RC5.3.4 — experimental correction for reflective copper edges.
+
+          - Automatically recenter the measurement strip on a continuous dark porous copper core when the existing strip contains a reflective edge. Keep existing correctly positioned ROIs.
+          - Evaluate ruler interpolation at the corrected strip position. No changes to the tracker lower bound, optical threshold, or nondecreasing observed-subsequence policy.
+          - Retain recursive discovery, gap-aware 80-point plots, and coverage QA.
+
+          Diagnostic replay of the supplied exported simple MP4 found eligible optical candidates in 1685 of the 1686 previously missing frames, including all 1284 frames after the final earlier accepted measurement. No accepted-frame overlays were used, and no fabricated measurements were created. Estimated last candidate: 22.30 mm. Four earlier original-recording reference frames retained their previous ROI in a resized-frame check. This is not a full end-to-end rerun of the original defective recording or scientific validation.
+
+          Linux integration and Windows source tests, portable build, packaged logic and desktop GUI smoke passed. Run the original Vert20sIV MP4 with this pre-release and inspect the new QA and video before using the results scientifically.
+
+          Extract the complete ZIP and run LiftHeightAnalyzer_RC53.exe. Use the included Experiments folder or Select folder, then Start analysis. Keep the _internal folder beside the executable.
+          
+          Tested code: cad83175036591262551c9e5aab47289f4e17993. No experimental footage is included. This is a pre-release; the earlier releases are unchanged.
+          EOF
+          gh release create "$TAG" --target "$TESTED_SHA" --title "LiftHeightAnalyzer v2.0 RC5.3.4 — Reflective edge ROI correction" --prerelease --notes-file notes.md LiftHeightAnalyzer_v2.0_RC5.3.4_Windows.zip
+          gh release view "$TAG" --json isPrerelease,isDraft,assets,tagName,url | jq -e '.isPrerelease and (.isDraft | not) and (.assets | any(.name == "LiftHeightAnalyzer_v2.0_RC5.3.4_Windows.zip" and .size == 184669463))'
