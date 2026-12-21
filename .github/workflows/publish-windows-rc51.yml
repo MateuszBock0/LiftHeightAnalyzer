@@ -1,0 +1,42 @@
+name: Publish Windows RC5.1 prerelease
+on:
+  push:
+    branches: [development/v2.0]
+    paths: ['.github/workflows/publish-windows-rc51.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Retrieve successful Windows build
+        run: |
+          test "$(gh run view 47945804754 --json conclusion --jq .conclusion)" = success
+          gh run download 47945804754 -n LiftHeightAnalyzer-Windows-RC5.1 -D package
+          test -s package/LiftHeightAnalyzer_v2.0_RC5.1_Windows.zip
+          unzip -tq package/LiftHeightAnalyzer_v2.0_RC5.1_Windows.zip
+      - name: Publish prerelease
+        run: |
+          cat > notes.md <<'EOF'
+          ## Windows portable application
+          No Python installation is required. Download the ZIP asset below (not Source code).
+          1. Right-click the ZIP and choose Extract All.
+          2. Open the extracted LiftHeightAnalyzer folder. Keep the EXE and _internal together.
+          3. Create Experiments if absent. Place MP4 files in separate configuration subfolders, e.g. Experiments/01/test_01.mp4.
+          4. Double-click LiftHeightAnalyzer.exe, select the parent Experiments directory and click Start analysis.
+          5. Wait for the timestamped results directory and ZIP archive.
+          
+          Each successful recording exports numerical data, plots, two videos and ten snapshots. Compatible runs are aggregated. Check measurement and visual export status separately.
+          
+          Windows build, packaged source hashes and basic executable launch passed. Full portable numerical regression and independent scientific validation remain pending. This is a research prerelease, not a stable release.
+          EOF
+          if gh release view v2.0.0-rc.5.1 >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite it automatically."
+            exit 1
+          fi
+          gh release create v2.0.0-rc.5.1 package/LiftHeightAnalyzer_v2.0_RC5.1_Windows.zip --target "$GITHUB_SHA" --title "LiftHeightAnalyzer v2.0 RC5.1 - Windows Portable" --notes-file notes.md --prerelease --latest=false

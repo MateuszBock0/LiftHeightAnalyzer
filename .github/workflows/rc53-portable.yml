@@ -1,0 +1,69 @@
+name: RC5.3 Windows portable
+on:
+  push:
+    branches: [main, development/rc5.3, integration/rc5.3-gui-review-qa, integration/rc53-physical-hardened]
+    paths: ['rc53_portable/**', '.github/workflows/rc53-portable.yml']
+  pull_request:
+    branches: [main, development/rc5.3]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: rc53_portable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install FFmpeg
+        shell: pwsh
+        run: |
+          choco install ffmpeg --version=7.1.1 -y --no-progress
+          $bin = Get-ChildItem "$env:ChocolateyInstall/lib/ffmpeg/tools" -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+          if (!$bin) { throw 'FFmpeg missing' }
+          New-Item -ItemType Directory -Force tools
+          Copy-Item "$($bin.DirectoryName)/ffmpeg.exe" tools/
+          Copy-Item "$($bin.DirectoryName)/ffprobe.exe" tools/
+          & tools/ffmpeg.exe -version
+          & tools/ffprobe.exe -version
+          Get-ChildItem "$env:ChocolateyInstall/lib/ffmpeg/tools" -Recurse -File | Where-Object { $_.Name -match '^(LICENSE|COPYING)' } | Copy-Item -Destination tools/
+      - name: Test source
+        run: |
+          python -m pip install -r requirements.txt
+          python -m unittest discover -v
+      - name: Build
+        shell: cmd
+        run: build_windows.bat
+      - name: Verify bundled executables
+        shell: pwsh
+        run: |
+          $root = 'dist/LiftHeightAnalyzer_RC53'
+          if (!(Test-Path "$root/LiftHeightAnalyzer_RC53.exe")) { throw 'Missing app' }
+          & "$root/_internal/tools/ffmpeg.exe" -version
+          if ($LASTEXITCODE) { throw 'FFmpeg failed' }
+          & "$root/_internal/tools/ffprobe.exe" -version
+          if ($LASTEXITCODE) { throw 'FFprobe failed' }
+          New-Item -ItemType Directory -Force "$root/Experiments"
+          Copy-Item tools/*LICENSE* "$root/" -ErrorAction SilentlyContinue
+      - name: Run packaged application smoke test
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path 'dist/LiftHeightAnalyzer_RC53/LiftHeightAnalyzer_RC53.exe'
+          $p = Start-Process -FilePath $exe -ArgumentList '--self-test' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Packaged application smoke test failed: $($p.ExitCode)" }
+      - name: Run packaged desktop GUI smoke test
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path 'dist/LiftHeightAnalyzer_RC53/LiftHeightAnalyzer_RC53.exe'
+          $p = Start-Process -FilePath $exe -ArgumentList '--gui-self-test' -PassThru
+          if (!$p.WaitForExit(60000)) { $p.Kill(); throw 'Desktop GUI smoke timed out' }
+          if ($p.ExitCode -ne 0) { throw "Desktop GUI smoke failed: $($p.ExitCode)" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LiftHeightAnalyzer_RC53_Windows_Portable
+          path: rc53_portable/dist/LiftHeightAnalyzer_RC53/
+          if-no-files-found: error

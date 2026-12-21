@@ -1,5 +1,27 @@
 # Lift Height Analyzer
 
+## RC5.3.7 Windows portable (pre-release)
+
+Download the Windows portable ZIP from [Releases](https://github.com/MateuszBock0/LiftHeightAnalyzer/releases). Extract the entire archive and run `LiftHeightAnalyzer_RC53.exe` with its `_internal` folder beside it. The restored desktop interface uses **Select folder...**, **Start analysis**, live progress, analysis log and **Open results folder**. Select the parent containing experiment folders or use the included Experiments folder. No Python installation is required.
+
+RC5.3 automatically calibrates the specified two-ruler copper wick fixture, estimates ruler-relative translation, tracks the physical front and exports original observations, a nondecreasing retained subsequence, plots, diagnostic video and QA. Missing measurements are not filled. RC5.3.3 calculates folder averages only at common valid observation times across all recordings and displays up to 80 actual markers per curve. Full CSV files retain every frame. RC5.3.3 discovers nested experiment folders recursively, skips previous analysis output directories, preserves the relative output structure and warns about low coverage or long missing intervals. Plots break at long gaps and show the full available time base. See [RC5.3 user and regression documentation](rc53_portable/README.txt).
+
+RC5.3.1 passed the packaged Windows smoke tests; four original recordings (10,788 frames) passed source-level analysis and both video export checks. RC5.3.2 retains the same physical detector and has been replay-tested on those verified measurement outputs. Full Windows GUI video regression and independent scientific accuracy validation remain outstanding.
+
+RC5.3.4 adds reference-only glare-aware selection of the porous-copper measurement strip. The original strip is retained when it is already largely within the continuous darker copper core. The corrected strip is calibrated at its actual horizontal position. A private exported-video candidate replay recovered candidates in 1685 of 1686 previously missing frames, but is not a full original-video regression. Scientific validation remains provisional.
+
+RC5.3.5 fits a reference-only inclined porous-copper centreline from repeated local cross sections. Height anchors intersect the axis with paired ruler tick lines; optical sampling follows the axis and recorded translation. A weak fit or negligible drift retains the fixed ROI. Diagnostic height guides are representative iso-height lines, not a reconstruction of the physical front shape. Four original-video profile/tracker replays (10,788 frames, recorded translations and FFmpeg resizing) retained 10,151 measurements versus 10,129 with the fixed ROI; final heights differed by at most 0.19 mm. The defective video's exported missing-frame candidate replay is not a full original-video validation.
+
+
+RC5.3.6 adds automatic failure evidence (reference frames, ruler candidate overlay, stage, per-ruler rejection counts, and a compact separate failures ZIP). Calibration thresholds and scientific measurement acceptance are unchanged.
+
+
+RC5.3.7 recovers faint measured terminal marks only after strict calibration fails. At least three of the four minor marks must retain the original contrast threshold, terminal candidates must be within 2 px of the observed minor sequence if below the strict prominence threshold, and the complete sequence must recur across neighbouring columns on both arms of each ruler. A coherent paired-ruler image offset up to 12 px is accepted only with smooth per-height correspondence; no zero is extrapolated. Calibration JSON and QA record the recovery and pair modes. Measurement tracking, exports, aggregation and the user interface remain unchanged.
+
+## Legacy application instructions (RC5.2 and earlier)
+
+The following instructions concern earlier versions, not the RC5.3 physical measurement engine.
+
 Lift Height Analyzer is a portable Windows application for automatic analysis of capillary-rise experiment videos.
 
 You do **not** need to install Python, pip, OpenCV, NumPy, Matplotlib, VS Code, or any other development software.
