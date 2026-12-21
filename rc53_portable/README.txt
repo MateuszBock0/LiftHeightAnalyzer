@@ -1,4 +1,4 @@
-LiftHeightAnalyzer RC5.3.5 — automatic physical measurement
+LiftHeightAnalyzer RC5.3.6 — automatic physical measurement
 
 Run from this directory: python app.py
 Windows portable: extract the entire ZIP and run LiftHeightAnalyzer_RC53.exe.
@@ -89,3 +89,5 @@ directory and runs the packaged --self-test. Distribute the complete
 dist/LiftHeightAnalyzer_RC53 directory, not the EXE alone. The smoke test
 checks imports and both legacy and physical logic; the GUI smoke tests the original window and progress controls; it does not substitute
 for a full experimental recording run on the Windows executable.
+
+RC5.3.6 failure diagnostics: failed recordings retain error.json, native and normalized reference frames when readable, a debug overlay, and additional sampled frames. Per-ruler rejection counts and candidate peaks identify calibration failure stages. A separate _analysis_v2_*_failures.zip includes only failure diagnostics and summary. Calibration acceptance is unchanged; no failed recording is included in folder averages.
