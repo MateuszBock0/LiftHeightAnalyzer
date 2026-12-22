@@ -96,3 +96,5 @@ RC5.3.7 recovers faint measured terminal marks only after strict calibration fai
 
 
 RC5.3.10: Figures/ contains separate publication plots in 600 dpi PNG, PDF and SVG. Missing intervals over the original gap threshold are connected with dashed visual-only lines. CSV and diagnostic plots are unchanged. analysis.log records numbered timestamped stages, recording progress and QA, and is included in the results ZIP. The GUI retains prior run logs until closed.
+
+RC5.3.11: Publication figures connect all valid observations with a single solid line per curve, without dots, dashed spans or a gap legend. The SD band follows available mean/SD observations for presentation only. Original CSV and QA data and diagnostic figures remain unchanged.

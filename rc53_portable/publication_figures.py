@@ -1,19 +1,16 @@
 """Publication-only rendering; no reconstructed measurements or CSV edits."""
 from pathlib import Path
 import numpy as np
-from plot_style import gap_limit_seconds
 
 COLORS = ("#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9", "#000000")
 
 def publication_points(t, h):
     t, h = np.asarray(t, float), np.asarray(h, float)
     keep = np.isfinite(t) & np.isfinite(h)
-    x, y = t[keep], h[keep]
-    gaps = np.flatnonzero(np.diff(x) > gap_limit_seconds(t) + 1e-9)
-    return x, y, gaps
+    return t[keep], h[keep]
 
 def publication_plot(path, curves, *, spread=None):
-    """Actual finite observations; long missing intervals bridged by dashed lines."""
+    """Continuous solid lines through finite observations, without modifying input data."""
     import matplotlib
     matplotlib.use("Agg")
     from matplotlib import pyplot as plt
@@ -31,29 +28,24 @@ def publication_plot(path, curves, *, spread=None):
     }):
         fig, ax = plt.subplots(figsize=(6.7, 3.9) if len(curves)>1 else (3.55, 2.65), layout="constrained")
         try:
-            handles=[]; has_gap=False
+            handles=[]
             for i,(name,t,h) in enumerate(curves):
-                x,y,gaps=publication_points(t,h)
+                x,y=publication_points(t,h)
                 if not len(x):
                     continue
                 color=COLORS[i%len(COLORS)]
                 handles.append(Line2D([],[],color=color,lw=1.25,label=name))
-                for j, (xx,yy) in enumerate(zip(np.split(x,gaps+1),np.split(y,gaps+1))):
-                    ax.plot(xx,yy,color=color,lw=1.25,marker="." if len(xx)==1 else None,ms=2)
-                for k in gaps:
-                    has_gap=True
-                    ax.plot(x[k:k+2],y[k:k+2],color=color,lw=.9,ls=(0,(3,2)))
+                ax.plot(x,y,color=color,lw=1.25,linestyle="-",marker=None)
                 if spread is not None and i==0:
                     t0=np.asarray(t,float); h0=np.asarray(h,float); sd=np.asarray(spread,float)
-                    ax.fill_between(t0,h0-sd,h0+sd,where=np.isfinite(h0)&np.isfinite(sd),color=color,alpha=.16,linewidth=0)
+                    keep=np.isfinite(t0)&np.isfinite(h0)&np.isfinite(sd)
+                    ax.fill_between(t0[keep],(h0-sd)[keep],(h0+sd)[keep],color=color,alpha=.16,linewidth=0)
             ax.set(xlabel="Time (s)",ylabel="Capillary rise (mm)",xlim=(0,None),ylim=(0,None))
             ax.spines[["top","right"]].set_visible(False)
             if spread is not None:
                 from matplotlib.patches import Patch
                 handles.append(Patch(facecolor=COLORS[0],alpha=.16,label="Mean ± SD (population)"))
-            if has_gap:
-                handles.append(Line2D([],[],color="#555555",lw=.9,ls="--",label="Gap (visual connection)"))
-            if handles and (len(curves)>1 or has_gap or spread is not None):
+            if handles and (len(curves)>1 or spread is not None):
                 ax.legend(handles=handles,frameon=False,loc="best")
             for ext in ("png","pdf","svg"):
                 fig.savefig(path.with_suffix("."+ext),dpi=600 if ext=="png" else 300)
@@ -65,11 +57,11 @@ def write_guide(folder):
     (folder/"README.txt").write_text(
         "Publication figures (provisional; verify against video before publication).\n"
         "PNG: 600 dpi. PDF/SVG: vector. Serif font, SI axis labels, colourblind-friendly palette.\n"
-        "Curves join actual valid observations only; dashed links identify missing intervals "
-        "longer than max(0.25 s, 3 median frame intervals). No extrapolation, interpolation in "
-        "CSV, smoothing or fabricated measurements. Short missing intervals are visually linked.\n"
+        "Solid lines join all successive valid observations, including across missing intervals. "
+        "No markers, gap symbols, extrapolation or fabricated CSV measurements. "
+        "The SD band joins successive available mean/SD observations for display only.\n"
         "Group averages retain complete-case fixed cohorts; SD uses population convention (ddof=0). "
         "See summary.json for QA flags and aggregation status. A comparison may contain only successful "
         "recordings if others failed; no average is generated for incomplete cohorts.\n"
-        "For manuscript captions disclose that dashed lines only connect observations across gaps.\n",
+        "For manuscript captions disclose that lines connect valid observations for visual continuity.\n",
         encoding="utf-8")
